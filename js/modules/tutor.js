@@ -8,7 +8,7 @@
   var FOCUS_SEC = 45 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
-    ttsMode: '', ttsAudio: null,
+    ttsMode: '', ttsBroken: false, ttsAudio: null,
     messages: [], ctx: null, busy: false, abort: null,
     focus: null, timer: null
   };
@@ -67,6 +67,19 @@
       || vs.filter(function (v) { return /Chinese|中文|普通话|Huihui|Yaoyao|Kangkang|Xiaoxiao|Yunxi/i.test(v.name || ''); })[0]
       || null;
   }
+  /* Edge 的在线神经中文音色（晓晓 XiaoxiaoNeural / 晓伊 / 云希）经常在页面
+     加载后才由 voiceschanged 补齐，这里等它出现，能直接用上免费、接近真人的中文音色 */
+  try {
+    if ('speechSynthesis' in window && window.speechSynthesis.addEventListener) {
+      window.speechSynthesis.addEventListener('voiceschanged', function () {
+        var zh = pickZhVoice();
+        if (zh && state.ttsMode !== 'online') {
+          var s = document.getElementById('tu-status');
+          if (s) s.textContent = '🔊 已检测到中文音色：' + (zh.name || zh.lang) + '（免费、接近真人）';
+        }
+      });
+    }
+  } catch (e) {}
   function pickAnyVoice() {
     var vs = voices();
     return vs.filter(function (v) { return v.localService; })[0] || vs[0] || null;
@@ -90,7 +103,8 @@
   var speechGen = 0, speechFailCount = 0;
   function stopSpeech() {
     speechGen++;
-    state.queue = []; state.speaking = false;
+    state.queue = []; state.speaking = false; state.ttsBroken = false;
+    sentBuf = ''; chunkBuf = '';
     try {
       if (state.ttsAudio) { state.ttsAudio.pause(); state.ttsAudio = null; }
       if ('speechSynthesis' in window) {
@@ -99,13 +113,22 @@
       }
     } catch (e) {}
   }
+  function failHint(err) {
+    var e = String(err || '');
+    if (/404|not.?found|HTTP 404/i.test(e)) return '这个服务没有 /audio/speech，在 ⚙️ 里换「硅基流动 CosyVoice2」或「微软晓晓」音色方案';
+    if (/401|403|invalid.*key|unauthor/i.test(e)) return '语音服务的 Key 不对或没权限，检查 ⚙️ 的「语音服务 Key」';
+    if (/Failed to fetch|NetworkError|CORS|Load failed/i.test(e)) return '浏览器跨域被拦（CORS），该服务需允许网页直连，或改用自建音色代理';
+    if (/no-start|synthesis-failed/i.test(e)) return '本机无中文音色，请在 ⚙️ 里选一个中文音色方案（硅基流动 / 微软晓晓），或给 Windows 装中文语音包';
+    if (/no-config/i.test(e)) return '还没填语音服务 Key，在 ⚙️ 里补上（硅基流动的 Key 与聊天接口的 Key 不是同一个）';
+    return '检查 ⚙️ 里的语音模型 / 音色名是否与该服务匹配';
+  }
   function noteSpeechFail(err) {
     speechFailCount++;
     try {
-      if (speechFailCount <= 2) {
-        var s = document.getElementById('tu-status');
-        if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：可点「🔈 试听」测试；本机若无中文语音包会自动切在线音色';
-      }
+      var s = document.getElementById('tu-status');
+      /* 之前只放行前 2 次，在线音色失败后状态栏会一直停在旧的 no-start 提示，
+         用户以为「自动切在线」没生效 —— 这里始终显示最新一次的真实原因 */
+      if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：' + failHint(err) + '，点「🔈 试听」可复测';
     } catch (e) {}
   }
   /* 浏览器没装中文语音包时的兜底：复用「接口设置」里同一个 OpenAI 兼容服务的
@@ -122,14 +145,40 @@
     if (/^https?:\/\/[^\/]+$/.test(x)) return x + '/v1/audio/transcriptions';
     return x + '/audio/transcriptions';
   }
-  function ttsAvailable() { var c = cfg(); return !!(c.key && c.url); }
-  function onlineSpeak(text, cb) {
+  /* 语音服务可以单独配（聊天用 DeepSeek、发音用中文音色服务），
+     不填 ttsUrl / ttsKey 时回退到主接口的 url / key。 */
+  function ttsCfg() {
     var c = cfg();
-    if (!c.key || !c.url) { cb(false, 'no-config'); return; }
+    var mainUrl = String(c.url || '').trim();
+    var voiceUrl = String(c.ttsUrl || mainUrl).trim();
+    /* 语音服务与聊天服务不同源时，绝不能误用聊天接口的 Key 去请求音色服务 */
+    var separate = !!(c.ttsUrl && voiceUrl !== mainUrl);
+    return {
+      url: voiceUrl,
+      key: String(c.ttsKey || (separate ? '' : c.key) || '').trim(),
+      model: String(c.ttsModel || 'gpt-4o-mini-tts').trim(),
+      voice: String(c.ttsVoice || 'coral').trim(),
+      instructions: String(c.ttsInstructions || '').trim(),
+      speed: parseFloat(c.ttsSpeed) || 1,
+      separate: separate
+    };
+  }
+  function ttsAvailable() { var c = ttsCfg(); return !!(c.key && c.url); }
+  function ttsKeyMissing() {
+    var c = ttsCfg();
+    return !!(c.url && c.separate && !c.key && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(c.url));
+  }
+  function onlineSpeak(text, cb) {
+    var c = ttsCfg();
+    if (!c.url) { cb(false, 'no-config'); return; }
+    var body = { model: c.model, input: text, voice: c.voice, response_format: 'mp3' };
+    /* instructions 只有 gpt-4o-mini-tts 支持；硅基流动 / Edge-TTS 代理不认这个字段会 400 */
+    if (c.instructions && /gpt-4o-mini-tts/i.test(c.model)) body.instructions = c.instructions;
+    if (c.speed && c.speed !== 1) body.speed = c.speed;
     fetch(ttsUrl(c.url), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
-      body: JSON.stringify({ model: c.ttsModel || 'gpt-4o-mini-tts', input: text, voice: c.ttsVoice || 'nova', response_format: 'mp3' })
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (c.key || 'any') },
+      body: JSON.stringify(body)
     }).then(function (res) {
       if (!res.ok) return res.text().then(function (raw) { throw new Error('HTTP ' + res.status + ' ' + String(raw).slice(0, 80)); });
       return res.blob();
@@ -144,24 +193,42 @@
   }
   function speakNext(attempt) {
     attempt = attempt || 0;
-    if (!state.voiceOn || state.paused || !state.queue.length) {
-      if (!state.queue.length) state.speaking = false;
+    if (!state.voiceOn || state.paused || state.ttsBroken || !state.queue.length) {
+      if (!state.queue.length || state.ttsBroken) state.speaking = false;
       return;
     }
     state.speaking = true;
     var text = state.queue.shift();
     var gen = speechGen;
+    /* 单独配了音色服务但没填它的 Key：明确告知，别拿聊天接口的 Key 去撞 401 */
+    if (!state.ttsMode && !pickZhVoice() && ttsKeyMissing()) {
+      setStatus('⚠️ 已选「' + ttsCfg().model + '」音色，但还没填语音服务 Key：请在 ⚙️ 接口设置里填该服务自己的 Key');
+      state.ttsBroken = true; state.queue = []; state.speaking = false;
+      return;
+    }
+    /* 本机没有中文音色时直接用在线自然音色：不再先试两次本地合成，
+       否则会先静默 3.6 秒并甩出一句误导性的 no-start 报错 */
+    if (!state.ttsMode && !pickZhVoice() && ttsAvailable()) {
+      state.ttsMode = 'online';
+      setStatus('🔊 正在用在线中文音色朗读…（⚙️ 接口设置里可换音色）');
+    }
     if (state.ttsMode === 'online') {
       onlineSpeak(text, function (ok, err) {
         if (gen !== speechGen) return;
-        if (!ok) { noteSpeechFail(err); state.ttsMode = ''; }
+        if (!ok) {
+          noteSpeechFail(err);
+          /* 在线音色失败就停下，别每句都重试一遍、把状态栏刷成循环报错 */
+          state.ttsBroken = true; state.queue = []; state.speaking = false;
+          return;
+        }
+        state.ttsBroken = false;
         speakNext(0);
       });
       return;
     }
     if (!('speechSynthesis' in window)) {
       if (ttsAvailable()) { state.ttsMode = 'online'; state.queue.unshift(text); speakNext(0); }
-      else { noteSpeechFail('browser-no-tts'); speakNext(0); }
+      else { noteSpeechFail('browser-no-tts'); }
       return;
     }
     var synth = window.speechSynthesis;
@@ -189,7 +256,9 @@
       } else if (ttsAvailable()) {
         state.ttsMode = 'online';
         state.queue.unshift(text);
-        setStatus('🔊 本机语音不可用，已切换在线音色朗读（接口设置里的 /audio/speech）');
+        setStatus('🔊 本机语音不可用，已切换在线音色朗读（/audio/speech）');
+      } else {
+        state.ttsBroken = true; state.queue = [];
       }
       setTimeout(function () { speakNext(attempt + 1); }, 0);
     }
@@ -206,26 +275,29 @@
       }, 1800);
     } catch (e) { settle(false, 'exception'); }
   }
-  var sentBuf = '';
+  /* 合并成 45 字以上的段落再合成：一句一次请求会让语调被切成一段一段，
+     听起来特别「机器人」；成段合成才有真人的连贯停顿和语气。 */
+  var sentBuf = '', chunkBuf = '';
+  function pushChunk() {
+    if (!chunkBuf.trim()) return;
+    state.queue.push(chunkBuf.trim());
+    chunkBuf = '';
+    if (!state.speaking && !state.paused && !state.ttsBroken) speakNext();
+  }
   function feedSpeech(delta, flush) {
     if (!state.voiceOn) return;
     sentBuf += String(delta || '');
     var m;
     while ((m = sentBuf.match(/^([^。！？!?；;\n]{2,}[。！？!?；;\n])/)) !== null) {
-      state.queue.push(m[1].trim());
+      chunkBuf += m[1];
       sentBuf = sentBuf.slice(m[0].length);
-      if (!state.speaking && !state.paused) speakNext();
+      if (chunkBuf.length >= 45) pushChunk();
     }
     /* 长时间没有句末标点也要按块朗读，避免整段憋到最后才出声 */
-    if (!flush && sentBuf.length >= 70) {
-      state.queue.push(sentBuf.trim()); sentBuf = '';
-      if (!state.speaking && !state.paused) speakNext();
+    if (!flush && sentBuf.length >= 60) {
+      chunkBuf += sentBuf; sentBuf = ''; pushChunk();
     }
-    if (flush && sentBuf.trim().length >= 2) {
-      state.queue.push(sentBuf.trim());
-      sentBuf = '';
-      if (!state.speaking && !state.paused) speakNext();
-    }
+    if (flush) { chunkBuf += sentBuf.trim(); sentBuf = ''; pushChunk(); }
   }
 
   /* ============ 抽屉 DOM ============ */
@@ -304,9 +376,12 @@
       setStatus(zh ? '🔈 正在试听：' + (zh.name || '中文音色')
         : (ttsAvailable() ? '🔈 正在试听在线音色（本机无中文语音包）' : '🔈 正在试听（系统默认音色）'));
       if (!zh && ttsAvailable()) {
+        var tc = ttsCfg();
         state.ttsMode = 'online';
-        onlineSpeak('你好，我是小狐狸老师，现在给你讲这道题。', function (ok, err) {
-          setStatus(ok ? '✅ 在线语音正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：检查接口是否支持 /audio/speech');
+        setStatus('🔈 正在试听「' + tc.voice + '」（' + ttsUrl(tc.url) + '）');
+        onlineSpeak('你好，我是小狐狸老师。这一步我们先看清题目要问什么，再一步一步来。', function (ok, err) {
+          setStatus(ok ? '✅ 这个音色正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：' + failHint(err));
+          if (!ok) { state.ttsMode = ''; state.ttsBroken = false; }
         });
         return;
       }
@@ -416,7 +491,7 @@
     mic2.addEventListener('click', function () {
       if (onlineOn) { try { onlineRec.stop(); } catch (e) {} return; }
       var c = cfg();
-      if (!c.key || !c.url) { tuToast('在线听写需要先在「⚙️ 接口设置」里填接口地址和 Key'); return; }
+      if (!((c.sttKey || c.ttsKey || c.key) && (c.sttUrl || c.ttsUrl || c.url))) { tuToast('在线听写需要先在「⚙️ 接口设置」里填接口地址和 Key'); return; }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
         tuToast('这个浏览器不支持录音；可直接打字追问'); return;
       }
@@ -436,8 +511,8 @@
           var fd = new FormData();
           fd.append('file', blob, 'speech.webm');
           fd.append('model', c.sttModel || 'whisper-1');
-          fetch(sttUrl(c.url), {
-            method: 'POST', headers: { 'Authorization': 'Bearer ' + c.key }, body: fd
+          fetch(sttUrl(String(c.sttUrl || c.ttsUrl || c.url || '').trim()), {
+            method: 'POST', headers: { 'Authorization': 'Bearer ' + (c.sttKey || c.ttsKey || c.key || 'any') }, body: fd
           }).then(function (r) {
             if (!r.ok) return r.text().then(function (t) { throw new Error('HTTP ' + r.status + ' ' + String(t).slice(0, 80)); });
             return r.json();
@@ -620,7 +695,7 @@
       if (!autoExplain && question) addMsg('me', question);
       var el = addMsg('ai', '');
       var pending = '';
-      sentBuf = '';
+      sentBuf = ''; chunkBuf = '';
       var full = await streamChat(state.messages, function (delta) {
         pending += delta;
         appendDelta(el, delta);

@@ -807,7 +807,7 @@ body.theme-shawn .mod-toolbar .st-mode.active { background: #dbe9fb; border-colo
   white-space: pre-wrap;
 }
 .ai-field { display: block; margin: 10px 0; font-size: 14px; color: #5f4b52; }
-.ai-field input { width: 100%; margin-top: 4px; padding: 8px 10px; border: 2px solid #efe2e8; border-radius: 10px; font-size: 15px; font-family: inherit; box-sizing: border-box; }
+.ai-field input, .ai-field select { width: 100%; margin-top: 4px; padding: 8px 10px; border: 2px solid #efe2e8; border-radius: 10px; font-size: 15px; font-family: inherit; box-sizing: border-box; }
 .scratch-tools { position: absolute; top: 6px; right: 8px; display: flex; gap: 6px; z-index: 3; }
 .scratch-tools .st-mini {
   width: 34px; height: 34px;
