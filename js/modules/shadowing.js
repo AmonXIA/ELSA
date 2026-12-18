@@ -1,0 +1,394 @@
+/* ============================================================
+ * 磨耳朵 · 逐句跟读 + 每句中文意思（v35）
+ * 语音锁定：只播放原版内置童声 listen/audio/NN.mp3（en-US-AnaNeural / Ana 童声，自然发音）
+ *          逐句播放从 LISTEN_TIMING 对应区间截取同一段原版音频，不用系统/在线音色替代。
+ * 图片保留：listen/NN.jpg 绘本封面原样显示，跟读面板同步展示。
+ * 原数据不动：js/data-listen.js、js/data-listen-timing.js、listen/ 均不改写。
+ * ============================================================ */
+(function () {
+  'use strict';
+
+  var SHADOW_DONE_KEY = 'shadow_done_v1';
+  var SHADOW_REWARD_KEY = 'shadow_reward_v1';
+  var VOICE_LABEL = '原版 Ana 童声 · en-US-AnaNeural · 自然发音';
+
+  var shadowAudio = null;
+  var shadowRecAudio = null;
+  var shadowRecorder = null;
+  var shadowRecIdx = -1;
+  var shadowRecTimer = null;
+  var shadowFallbackTimer = null;
+  var shadowDoneTimer = null;
+  var shadowRecs = {};
+  var shadowCur = null;
+  var shadowSents = [];
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function shadowDoneMap() {
+    try { return JSON.parse(lsGet(SHADOW_DONE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function shadowSaveDone(map) {
+    try { localStorage.setItem(pk(SHADOW_DONE_KEY), JSON.stringify(map)); } catch (e) {}
+  }
+  function forceOriginalVoice() {
+    try {
+      LISTEN_USE_FILE = true;          // 只用内置原版童声 MP3
+      listenEngine = 'sys';            // 屏蔽在线 nova 等替代音色
+    } catch (e) {}
+  }
+
+  /* 英文原句 + 逐句中译 + 原版音频时间轴，三者和现有 LISTEN_TIMING 1:1 对齐 */
+  function getShadowSentences(a) {
+    var n = a.n;
+    var en = listenSents(a.en);
+    var tm = (typeof LISTEN_TIMING !== 'undefined' && LISTEN_TIMING[n]) ? LISTEN_TIMING[n] : [];
+    var timing = tm.map(function (x) { return [+x[0], +x[1]]; });
+    var merge = (typeof LISTEN_SENT_MERGE !== 'undefined') && LISTEN_SENT_MERGE[String(n)];
+    if (merge) {
+      var i = merge[0], j = merge[1];
+      en = en.slice(0, i).concat([en.slice(i, j + 1).join(' ')]).concat(en.slice(j + 1));
+      if (timing.length > j) {
+        timing = timing.slice(0, i).concat([[timing[i][0], timing[j][1]]]).concat(timing.slice(j + 1));
+      }
+    }
+    var zh = (typeof LISTEN_SENT_ZH !== 'undefined' && LISTEN_SENT_ZH[String(n)]) || [];
+    if (timing.length !== en.length) {
+      // 新增绘本尚未提供时间轴时按句长估算，仍使用同一条原版 MP3
+      var lens = en.map(function (s) { return Math.max(6, s.length); });
+      var sum = lens.reduce(function (x, y) { return x + y; }, 0) || 1;
+      var acc = 0;
+      timing = lens.map(function (L) {
+        var st = acc / sum * 48; acc += L;
+        return [st, acc / sum * 48];
+      });
+    }
+    return en.map(function (s, idx) {
+      return {
+        en: s,
+        zh: zh[idx] || '（待补中文意思）',
+        start: timing[idx] ? timing[idx][0] : 0,
+        end: timing[idx] ? timing[idx][1] : 0
+      };
+    });
+  }
+
+  function shadowStop(silent) {
+    shadowClearTimers();
+    if (shadowRecorder) {
+      try { shadowRecorder.onstop = null; shadowRecorder.stop(); } catch (e) {}
+      shadowRecorder = null; shadowRecIdx = -1;
+    }
+    if (shadowAudio) {
+      try { shadowAudio.pause(); shadowAudio.src = ''; } catch (e) {}
+      shadowAudio = null;
+    }
+    if (shadowRecAudio) {
+      try { shadowRecAudio.pause(); shadowRecAudio.src = ''; } catch (e) {}
+      shadowRecAudio = null;
+    }
+    shadowHighlight(-1);
+    $$('.sh-btn-play, .sh-btn-rec, .sh-btn-cmp').forEach(function (b) { b.classList.remove('busy'); });
+    if (!silent) toast('已停止跟读播放');
+  }
+  function shadowClearTimers() {
+    if (shadowFallbackTimer) { clearTimeout(shadowFallbackTimer); shadowFallbackTimer = null; }
+    if (shadowRecTimer) { clearTimeout(shadowRecTimer); shadowRecTimer = null; }
+    if (shadowDoneTimer) { clearTimeout(shadowDoneTimer); shadowDoneTimer = null; }
+  }
+  function shadowHighlight(i) {
+    $$('.ls-sent-wrap, .sh-row').forEach(function (el) {
+      el.classList.toggle('on', i >= 0 && +el.getAttribute('data-i') === i);
+    });
+    $$('.sh-btn-play').forEach(function (b) {
+      b.classList.toggle('busy', i >= 0 && +b.getAttribute('data-i') === i);
+    });
+  }
+
+  /* 只从原版童声 MP3 的对应时间区间播放一句；绝不回退到系统或在线 TTS */
+  function shadowPlaySentence(i, onDone, isCompare) {
+    forceOriginalVoice();
+    if (!shadowCur) return;
+    var s = shadowSents[i];
+    if (!s) return;
+    shadowStop(true);
+    shadowHighlight(i);
+    var url = listenFileUrl(shadowCur.n);
+    var audio = new Audio(url);
+    shadowAudio = audio;
+    audio.playbackRate = Math.max(0.5, Math.min(1.2, listenRate || 0.85));
+    var begun = false, finished = false;
+    function finish() {
+      if (finished) return;
+      finished = true;
+      shadowClearTimers();
+      try { audio.pause(); } catch (e) {}
+      shadowHighlight(-1);
+      if (typeof onDone === 'function') onDone();
+    }
+    function begin() {
+      if (begun || finished) return;
+      begun = true;
+      audio.play().catch(function (err) {
+        finished = true; shadowHighlight(-1);
+        toast('原版音频播放失败：' + (err && err.message ? err.message : '请点一下页面再试'));
+      });
+    }
+    audio.addEventListener('loadedmetadata', function () {
+      try { audio.currentTime = s.start; } catch (e) {}
+      if (s.start <= 0.01) begin();
+    });
+    audio.addEventListener('seeked', begin);
+    audio.addEventListener('timeupdate', function () {
+      if (audio.currentTime >= s.end - 0.03) finish();
+    });
+    audio.addEventListener('ended', finish);
+    audio.addEventListener('error', function () {
+      finished = true; shadowHighlight(-1);
+      toast('原版童声音频缺失：' + url + '（跟读不使用其他音色替代，请用 tools/gen_audio.py 以 en-US-AnaNeural 生成）');
+    });
+    audio.load();
+    shadowFallbackTimer = setTimeout(begin, 800);
+    if (!isCompare) {
+      shadowDoneTimer = setTimeout(function () {
+        // 超时兜底：一句最长不超过 30 秒
+        if (!finished) finish();
+      }, Math.max(8000, (s.end - s.start + 4) * 1000));
+    }
+  }
+
+  function playShadowRec(i, onDone) {
+    var rec = shadowRecs[i];
+    if (!rec || !rec.url) {
+      toast('还没有这一句的录音，先点「🎤 我跟读」');
+      if (typeof onDone === 'function') onDone();
+      return;
+    }
+    if (shadowRecAudio) { try { shadowRecAudio.pause(); } catch (e) {} }
+    var a = new Audio(rec.url);
+    shadowRecAudio = a;
+    a.onended = function () {
+      shadowRecAudio = null;
+      if (typeof onDone === 'function') onDone();
+    };
+    a.onerror = function () {
+      shadowRecAudio = null;
+      toast('录音回放失败，请重新录一次');
+      if (typeof onDone === 'function') onDone();
+    };
+    a.play().catch(function () {
+      shadowRecAudio = null;
+      if (typeof onDone === 'function') onDone();
+    });
+  }
+
+  function stopRecording() {
+    if (shadowRecTimer) { clearTimeout(shadowRecTimer); shadowRecTimer = null; }
+    if (shadowRecorder && shadowRecorder.state !== 'inactive') {
+      try { shadowRecorder.stop(); } catch (e) {}
+    }
+    shadowRecorder = null;
+    shadowRecIdx = -1;
+    $$('.sh-btn-rec').forEach(function (b) { b.classList.remove('busy'); b.textContent = '🎤 我跟读'; });
+  }
+
+  function shadowRecord(i) {
+    if (shadowRecorder && shadowRecIdx === i) { stopRecording(); return; }
+    shadowStop(true);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast('这台设备不支持网页录音，可以先用「▶ 听原声」逐句跟读');
+      return;
+    }
+    var s = shadowSents[i];
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var chunks = [];
+      var mr;
+      try { mr = new MediaRecorder(stream); } catch (e) {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        toast('录音初始化失败：' + e.message);
+        return;
+      }
+      shadowRecorder = mr;
+      shadowRecIdx = i;
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        if (!chunks.length) return;
+        var blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+        if (shadowRecs[i] && shadowRecs[i].url) { try { URL.revokeObjectURL(shadowRecs[i].url); } catch (e) {} }
+        shadowRecs[i] = { url: URL.createObjectURL(blob) };
+        var row = $('.sh-row[data-i="' + i + '"]');
+        if (row) row.classList.add('recorded');
+        var btn = $('.sh-btn-rec[data-i="' + i + '"]');
+        if (btn) { btn.classList.remove('busy'); btn.textContent = '🎤 重新录'; }
+        toast('第 ' + (i + 1) + ' 句录好了，点「🔁 回放对比」听原版童声和自己的跟读');
+      };
+      mr.start();
+      var btn = $('.sh-btn-rec[data-i="' + i + '"]');
+      if (btn) { btn.classList.add('busy'); btn.textContent = '⏹ 停止录音'; }
+      var dur = Math.max(2.5, (s.end - s.start) / (listenRate || 0.85) + 2);
+      shadowRecTimer = setTimeout(function () {
+        if (shadowRecorder === mr) stopRecording();
+      }, dur * 1000);
+    }).catch(function () {
+      toast('没拿到麦克风权限：在 Safari「设置 → 网站 → 麦克风」允许后重试');
+    });
+  }
+
+  function shadowCompare(i) {
+    shadowPlaySentence(i, function () {
+      playShadowRec(i, function () {
+        toast('刚才先听的是原版 Ana 童声，再听的是你的跟读');
+      });
+    }, true);
+  }
+
+  function shadowToggleDone(i) {
+    var map = shadowDoneMap();
+    var key = 'a' + shadowCur.n + ':' + i;
+    if (map[key]) delete map[key]; else map[key] = Date.now();
+    shadowSaveDone(map);
+    var btn = $('.sh-btn-done[data-i="' + i + '"]');
+    if (btn) {
+      btn.classList.toggle('done', !!map[key]);
+      btn.textContent = map[key] ? '✅ 已跟读' : '⬜ 标记已跟读';
+    }
+    var total = shadowSents.length;
+    var doneCount = shadowSents.filter(function (_, k) { return !!map['a' + shadowCur.n + ':' + k]; }).length;
+    var prog = $('#shadow-progress');
+    if (prog) prog.textContent = '本篇已跟读 ' + doneCount + ' / ' + total + ' 句';
+    if (doneCount === total) {
+      var rmap = {};
+      try { rmap = JSON.parse(lsGet(SHADOW_REWARD_KEY) || '{}') || {}; } catch (e) {}
+      if (!rmap['a' + shadowCur.n]) {
+        rmap['a' + shadowCur.n] = Date.now();
+        try { localStorage.setItem(pk(SHADOW_REWARD_KEY), JSON.stringify(rmap)); } catch (e) {}
+        listenMarkDone(shadowCur.n);
+        if (typeof completeModule === 'function') {
+          completeModule('listen', '磨耳朵', 3, '逐句跟读《' + shadowCur.title + '》');
+        }
+      }
+    }
+  }
+
+  /* 将逐句中文嵌入原阅读区，并把音频播放锁定到原版童声；封面图片原样保留 */
+  function enhanceArticle(n) {
+    var box = document.getElementById('listen-body');
+    var a = LISTEN_ARTICLES.filter(function (x) { return x.n === n; })[0];
+    if (!box || !a) return;
+    forceOriginalVoice();
+    shadowCur = a;
+    shadowSents = getShadowSentences(a);
+
+    // 确认绘本封面图片保留在原位
+    var hero = $('.listen-hero', box);
+    if (!hero) {
+      var titleEl = $('.listen-title', box);
+      if (titleEl) {
+        var img = document.createElement('img');
+        img.className = 'listen-hero';
+        img.src = a.img;
+        img.alt = '';
+        box.insertBefore(img, titleEl);
+      }
+    }
+
+    var doneMap = shadowDoneMap();
+    var textEl = $('.ls-text', box);
+    if (textEl) {
+      textEl.classList.add('ls-bilingual');
+      textEl.innerHTML = shadowSents.map(function (s, i) {
+        return '<div class="ls-sent-wrap" data-i="' + i + '">' +
+          '<span class="ls-sent" data-i="' + i + '" onclick="window.ElsaShadowing.playSentence(' + i + ')">' + escapeHtml(s.en) + '</span>' +
+          '<span class="ls-cn">' + escapeHtml(s.zh) + '</span></div>';
+      }).join('');
+    }
+
+    var panel = document.createElement('div');
+    panel.className = 'shadow-panel';
+    panel.id = 'shadow-panel';
+    panel.innerHTML =
+      '<div class="sh-head">' +
+        '<img class="sh-cover" src="' + a.img + '" alt="">' +
+        '<div class="sh-head-txt">' +
+          '<div class="sh-title">🗣 逐句跟读 · 每句中文意思</div>' +
+          '<div class="sh-voice">🔒 ' + VOICE_LABEL + '　·　按原版音频逐句对齐</div>' +
+          '<div class="sh-progress" id="shadow-progress">本篇已跟读 ' +
+            shadowSents.filter(function (_, k) { return !!doneMap['a' + a.n + ':' + k]; }).length +
+            ' / ' + shadowSents.length + ' 句</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="sh-hint">点「▶ 听原声」听原版童声单句，点「🎤 我跟读」录音，再点「🔁 回放对比」；播放始终取自内置 ' +
+      'listen/audio/' + pad(a.n) + '.mp3，不会换成机器音色。</div>' +
+      '<div class="sh-list">' + shadowSents.map(function (s, i) {
+        var key = 'a' + a.n + ':' + i;
+        var done = !!doneMap[key];
+        var rec = !!shadowRecs[i];
+        return '<div class="sh-row' + (done ? ' done' : '') + (rec ? ' recorded' : '') + '" data-i="' + i + '">' +
+          '<div class="sh-no">' + (i + 1) + '</div>' +
+          '<div class="sh-body">' +
+            '<div class="sh-en">' + escapeHtml(s.en) + '</div>' +
+            '<div class="sh-zh">' + escapeHtml(s.zh) + '</div>' +
+            '<div class="sh-btns">' +
+              '<button class="sh-btn sh-btn-play" data-i="' + i + '" onclick="window.ElsaShadowing.playSentence(' + i + ')">▶ 听原声</button>' +
+              '<button class="sh-btn sh-btn-rec" data-i="' + i + '" onclick="window.ElsaShadowing.record(' + i + ')">🎤 我跟读</button>' +
+              '<button class="sh-btn sh-btn-cmp" data-i="' + i + '" onclick="window.ElsaShadowing.compare(' + i + ')">🔁 回放对比</button>' +
+              '<button class="sh-btn sh-btn-done' + (done ? ' done' : '') + '" data-i="' + i + '" onclick="window.ElsaShadowing.toggleDone(' + i + ')">' +
+                (done ? '✅ 已跟读' : '⬜ 标记已跟读') + '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('') + '</div>';
+
+    var firstSec = $('.listen-sec', box);
+    if (firstSec) box.insertBefore(panel, firstSec);
+    else box.appendChild(panel);
+  }
+
+  window.ElsaShadowing = {
+    stop: shadowStop,
+    playSentence: shadowPlaySentence,
+    record: shadowRecord,
+    compare: shadowCompare,
+    toggleDone: shadowToggleDone,
+    getSentences: function () { return shadowSents; },
+    voiceLabel: VOICE_LABEL,
+    init: function () {
+      if (this._inited) return;
+      this._inited = true;
+      var origOpen = window.openListenArticle;
+      if (typeof origOpen === 'function') {
+        window.openListenArticle = function (n) {
+          shadowStop(true);
+          shadowCur = null; shadowSents = []; shadowRecs = {};
+          forceOriginalVoice();
+          origOpen(n);
+          enhanceArticle(n);
+        };
+      }
+      var origPaint = window.listenPaint;
+      if (typeof origPaint === 'function') {
+        window.listenPaint = function (updateBtn) {
+          origPaint(updateBtn);
+          var active = (typeof listenIdx !== 'undefined') ? listenIdx : -1;
+          $$('.ls-sent-wrap').forEach(function (el) {
+            el.classList.toggle('on', active >= 0 && +el.getAttribute('data-i') === active);
+          });
+        };
+      }
+      var origSpeakFrom = window.listenSpeakFrom;
+      window.listenSpeakFrom = function (i) {
+        if (shadowCur && shadowSents[i]) { shadowPlaySentence(i); return; }
+        if (typeof origSpeakFrom === 'function') origSpeakFrom(i);
+      };
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { window.ElsaShadowing.init(); });
+  } else {
+    window.ElsaShadowing.init();
+  }
+})();

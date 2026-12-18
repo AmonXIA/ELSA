@@ -2503,12 +2503,12 @@
         '<button class="mult-tab" data-mode="play" onclick="multMode(\'play\')">🎯 闯关</button>' +
       '</div>' +
       '<div id="mult-learn" class="mult-pane">' +
-        '<div class="mult-cute-header"><img src="assets/mult-cute-wallpaper.jpg" alt="九九乘法口诀表"></div>' +
+        '<div class="mult-cute-header"><img src="assets/mult-cute-wallpaper-compact-final.jpg" alt="九九乘法口诀表"></div>' +
         '<div class="mult-tri-wrap" id="mult-learn-table"></div>' +
         '<p class="mult-tip">点任意格子听一遍口诀；所有答案都显示。</p>' +
       '</div>' +
       '<div id="mult-play" class="mult-pane" style="display:none">' +
-        '<div class="mult-cute-header mult-cute-header-small"><img src="assets/mult-cute-wallpaper.jpg" alt="九九乘法口诀表"></div>' +
+        '<div class="mult-cute-header mult-cute-header-small"><img src="assets/mult-cute-wallpaper-compact-final.jpg" alt="九九乘法口诀表"></div>' +
         '<div class="mult-play-bar">' +
           '<span class="mult-stage-label" id="mult-stage-label">第 1 关</span>' +
           '<span id="mult-stage-left"></span>' +
@@ -4608,7 +4608,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-10-29 高级壁纸+20列滚动'
+  var BUILD_TAG = '2026-12-18 v35 逐句中译+原版童声跟读'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

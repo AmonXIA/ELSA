@@ -1,21 +1,15 @@
 /* Elsa数学小练 · Service Worker（离线缓存） */
-const CACHE = 'elsa-math-v34';
+const CACHE = 'elsa-math-v35';
 const ASSETS = [
   './elsa.html',
   './css/app.css',
+  './css/shadowing.css',
   './js/data-listen.js',
   './js/data-listen-timing.js',
+  './js/data-listen-sentzh.js',
   './js/data.js',
-  './js/data-v32.js',
-  './js/data-v33.js',
-  './js/data-v34.js',
   './js/app.js',
-  './js/app-v32.js',
-  './js/app-v33.js',
-  './js/app-v34.js',
-  './css/app-v32.css',
-  './css/app-v33.css',
-  './css/app-v34.css',
+  './js/modules/shadowing.js',
   './assets/100-math-practice-30.xlsx',
   './manifest.webmanifest',
   './icon-192.png',
