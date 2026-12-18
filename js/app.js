@@ -2324,6 +2324,8 @@
     const box = document.getElementById('listen-body');
     box.setAttribute('data-mode', 'one');
     box.innerHTML = h;
+    // 从闯关地图/书架直接进入单篇时，也要切到听读页（renderListen 在 one 模式下不会覆盖内容）
+    showPage('listen');
     window.scrollTo(0, 0);
   }
   /* ===== 磨耳朵：在线语音（可选，音色更自然） ===== */
@@ -4608,7 +4610,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v43 网络优先缓存+版本自检+逐题闯关统一设计'
+  var BUILD_TAG = '2026-12-18 v44 去白底吉祥物+答疑按钮去重'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

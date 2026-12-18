@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png';
+  var FACE = './assets/fox-teacher.png?v=44';
   var FOCUS_SEC = 45 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, queue: [],
@@ -89,7 +89,7 @@
     if (document.getElementById('tutor-drawer')) return;
     var fab = document.createElement('button');
     fab.id = 'tutor-fab'; fab.type = 'button';
-    fab.innerHTML = '<img src="' + FACE + '" alt="小狐狸老师"><span>🦊 小狐狸答疑</span><i class="tu-pulse"></i>';
+    fab.innerHTML = '<img src="' + FACE + '" alt="小狐狸老师"><span>小狐狸答疑</span><i class="tu-pulse"></i>';
     fab.addEventListener('click', function () { Tutor.open(); });
     document.body.appendChild(fab);
 
@@ -118,7 +118,8 @@
           '<button type="button" data-q="出一道同类题，先别给答案">📝 出一道同类题</button>' +
         '</div>' +
         '<div class="tu-inputbar">' +
-          '<input id="tu-input" type="text" placeholder="针对这题继续追问，例如：为什么要变号？" autocomplete="off">' +
+          '<button type="button" class="tu-mic" id="tu-mic" title="点一下说话，自动转成文字">🎤</button>' +
+          '<input id="tu-input" type="text" placeholder="点 🎤 说话，或打字追问…" autocomplete="off">' +
           '<button type="button" id="tu-send">发送 ➤</button>' +
         '</div>' +
       '</div>';
@@ -158,6 +159,61 @@
     }
     d.querySelector('#tu-send').addEventListener('click', send);
     d.querySelector('#tu-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
+    /* ===== 语音转文字：浏览器自带 Web Speech API（Chrome / Edge，无需额外 API Key） ===== */
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var rec = null, recOn = false;
+    var mic = d.querySelector('#tu-mic');
+    function micOff(tip) {
+      recOn = false;
+      mic.classList.remove('on');
+      mic.textContent = '🎤';
+      setStatus(tip || '边生成边读给你听，可随时追问');
+    }
+    if (!SR) {
+      mic.title = '当前浏览器不支持语音输入，请用 Chrome / Edge 打开';
+      mic.addEventListener('click', function () { tuToast('语音输入需要 Chrome / Edge 浏览器；也可以直接打字追问'); });
+    } else {
+      mic.addEventListener('click', function () {
+        if (recOn) { try { rec.stop(); } catch (e) {} micOff(); return; }
+        try {
+          rec = new SR();
+          rec.lang = 'zh-CN';
+          rec.continuous = false;
+          rec.interimResults = true;
+          var finalText = '';
+          rec.onresult = function (ev) {
+            var interim = '';
+            for (var i = ev.resultIndex; i < ev.results.length; i++) {
+              var t = ev.results[i][0].transcript;
+              if (ev.results[i].isFinal) finalText += t;
+              else interim += t;
+            }
+            var inp = d.querySelector('#tu-input');
+            inp.value = finalText || interim;
+            setStatus('🎙 正在听… ' + (finalText || interim));
+          };
+          rec.onerror = function (ev) {
+            micOff('语音输入不可用：' + (ev.error || '未知原因') + '，可直接打字');
+            tuToast('语音输入失败（' + (ev.error || '未知') + '），请检查麦克风权限，或直接打字');
+          };
+          rec.onend = function () {
+            if (!recOn) return;
+            micOff();
+            var inp = d.querySelector('#tu-input');
+            var t = inp.value.trim();
+            if (t) { setStatus('🎙 已转成文字，正在提问…'); setTimeout(function () { send(); }, 350); }
+          };
+          rec.start();
+          recOn = true;
+          mic.classList.add('on');
+          mic.textContent = '⏹';
+          setStatus('🎙 正在听… 说完自动转成文字并提问');
+        } catch (e) {
+          micOff();
+          tuToast('无法启动麦克风：' + (e && e.message ? e.message : '未知错误'));
+        }
+      });
+    }
     d.querySelector('#tu-chips').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-q]');
       if (b && !state.busy) ask(b.getAttribute('data-q'));

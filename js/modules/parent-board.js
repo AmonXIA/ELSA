@@ -19,7 +19,7 @@
     var pct = Math.min(100, Math.round(pts / 500 * 100));
     return { emoji: pct >= 100 ? '🌳' : pct >= 60 ? '🌿' : pct >= 25 ? '🌱' : '🌰', tip: '持续练习，花园慢慢长大', pct: pct };
   }
-  var FACE = './assets/fox-teacher.png';
+  var FACE = './assets/parent-board.svg?v=44';
 
   function ensureUI() {
     if (document.getElementById('parent-board')) return;
@@ -28,7 +28,7 @@
     el.innerHTML = '<div class="pb-box" role="dialog" aria-label="家长看板">' +
       '<div class="pb-head">' +
         '<img src="' + FACE + '" alt="家长看板">' +
-        '<div><h2>👨‍👩‍👧 家长看板</h2><p>专注天数、秘密花园、今日目标与打卡记录，仅在此处显示</p></div>' +
+        '<div><h2>家长看板</h2><p>专注天数、秘密花园、今日目标与打卡记录，仅在此处显示</p></div>' +
         '<button type="button" class="pb-close" id="pb-close">✕ 关闭</button>' +
       '</div>' +
       '<div id="pb-content"></div>' +

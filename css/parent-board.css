@@ -11,7 +11,7 @@
   box-shadow: 0 8px 0 #1b2b4a, 0 22px 50px rgba(0,0,0,.28);
 }
 .pb-head { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 2px solid #e5ebf5; }
-.pb-head img { width: 52px; height: 52px; border-radius: 14px; background: #fff3d8; border: 2px solid #ffcf6a; object-fit: cover; }
+.pb-head img { width: 52px; height: 52px; border-radius: 14px; background: #e3f4fe; border: 2px solid #1cb0f6; object-fit: contain; padding: 4px; box-shadow: 0 3px 0 #cfe9fa; }
 .pb-head h2 { margin: 0; font-size: 21px; font-weight: 900; }
 .pb-head p { margin: 3px 0 0; font-size: 12px; color: #647799; }
 .pb-close {

@@ -46,9 +46,11 @@
   /* ===== 左侧学科轨道 ===== */
   var rail = document.createElement('aside');
   rail.className = 'ux-rail';
-  var avatar = isShawn ? './assets/shawn-bear.png' : './assets/elsa-bunny.png';
+  var avatar = isShawn ? './assets/shawn-bear.png?v=44' : './assets/elsa-bunny.png?v=44';
   var streak = getStreak();
-  var tabDefs = [];
+  var tabDefs = [
+    { key: 'home', ico: '<img src="./assets/home-map.svg?v=44" alt="">', title: '闯关地图 · 首页', sub: '今日任务与书架', act: "showPage('dashboard')", hot: true }
+  ];
   if (!isShawn) {
     tabDefs.push({ key: 'listen', ico: '🎧', title: '磨耳朵 · 绘本跟读', sub: '100+ 篇', act: "showPage('listen')", hot: true });
   }
@@ -59,7 +61,7 @@
   if (isShawn) {
     tabDefs.push({ key: 'listen', ico: '🎧', title: '英文绘本跟读', sub: '100+ 篇', act: "showPage('listen')" });
   }
-  var railHtml = '<div class="ux-rail-head">' +
+  var railHtml = '<div class="ux-rail-head" onclick="showPage(\'dashboard\')" title="回到今日闯关地图">' +
     '<img class="ux-avatar" src="' + avatar + '" alt="' + esc(profile.name) + '">' +
     '<div><div class="ux-rail-name">' + esc(profile.name) + '</div>' +
     '<div class="ux-rail-sub">' + (isShawn ? '初一' : '一年级') + ' · 每日练习</div></div></div>';
@@ -74,7 +76,7 @@
   });
   railHtml += '<div class="ux-rail-spacer"></div><div class="ux-rail-foot">' +
     '<button type="button" class="ux-tab" data-ux="parent" onclick="ParentBoard.open()">' +
-    '<span class="ux-tab-ico">👨‍👩‍👧</span><span class="ux-tab-txt"><div class="ux-tab-title">家长看板</div>' +
+    '<span class="ux-tab-ico"><img src="./assets/parent-board.svg?v=44" alt=""></span><span class="ux-tab-txt"><div class="ux-tab-title">家长看板</div>' +
     '<div class="ux-tab-sub">专注 · 成长记录</div></span></button></div>';
   rail.innerHTML = railHtml;
   document.body.insertBefore(rail, document.body.firstChild.nextSibling || document.body.firstChild);
@@ -84,7 +86,7 @@
       b.classList.toggle('active', b.getAttribute('data-ux') === key);
     });
   }
-  var dashActive = isShawn ? 'sx-calc' : 'listen';
+  var dashActive = 'home';
   setActive(dashActive);
 
   /* 包裹原有导航函数，同步侧栏高亮（不改其业务行为） */
@@ -94,7 +96,7 @@
       window[fn] = function () {
         var r = orig.apply(this, arguments);
         try {
-          if (fn === 'showPage') setActive(arguments[0] === 'dashboard' ? dashActive : arguments[0]);
+          if (fn === 'showPage') setActive(arguments[0] === 'dashboard' ? 'home' : arguments[0]);
           else setActive(arguments[0]);
         } catch (e) {}
         return r;
@@ -140,7 +142,7 @@
         '</div>' +
         '<div class="ux-side">' +
           '<div class="ux-card ux-cream">' +
-            '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png" alt="小狐狸老师"></span>' +
+            '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=44" alt="小狐狸老师"></span>' +
             '<div><div class="ux-side-title">小狐狸老师 · 解题思路卡</div><div class="ux-side-sub">流式语音讲题 · 可随时追问</div></div></div>' +
             '<ol class="ux-steps"><li>含 x 的项移到左边，记得变号</li><li>常数项移到右边，合并同类项</li><li>系数化 1，代回检验</li></ol>' +
             '<div class="ux-tipbox">先自己想 30 秒～ 答错自动由小狐狸流式语音讲解，还能一题一题追问。</div>' +
@@ -180,7 +182,7 @@
           '</div>' +
         '</div>' +
         '<div class="ux-side"><div class="ux-card">' +
-          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/elsa-bunny.png" alt="花园小兔伙伴"></span>' +
+          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/elsa-bunny.png?v=44" alt="花园小兔伙伴"></span>' +
           '<div><div class="ux-side-title">伴读小任务</div><div class="ux-side-sub">花园小兔陪你读</div></div></div>' +
           '<div class="ux-tipbox" style="margin-top:10px">' +
             (book.words && book.words.length ? '<b>生词：</b>' + esc(book.words.slice(0, 3).map(function (w) { return w[0]; }).join(' · ')) + '<br><br>' : '') +
@@ -192,7 +194,7 @@
     var island = document.createElement('div');
     island.id = 'ux-island';
     island.className = 'ux-island';
-    var heroImg = isShawn ? './assets/shawn-bear.png' : './assets/elsa-bunny.png';
+    var heroImg = isShawn ? './assets/shawn-bear.png?v=44' : './assets/elsa-bunny.png?v=44';
     var heroWord = isShawn ? '45 分钟，冲！' : '今天读《' + book.title + '》';
     var lv = isShawn
       ? [
@@ -270,6 +272,15 @@
       dash.insertBefore(shelf, path.nextSibling);
     }
   }
+
+  /* ===== 子页面顶部「回到闯关地图」：离开首页后仍随时能回到新界面 ===== */
+  document.querySelectorAll('.page:not(#page-dashboard)').forEach(function (pg) {
+    var bar = document.createElement('div');
+    bar.className = 'ux-backbar';
+    bar.innerHTML = '<button type="button" onclick="showPage(\'dashboard\')">← 回到闯关地图</button>' +
+      '<span>' + (isShawn ? 'Shawn · 45 分钟专注刷题' : 'Elsa · 英文绘本跟读专区') + '</span>';
+    pg.insertBefore(bar, pg.firstChild);
+  });
 
   /* 阅读页标题增强 */
   var listenTip = document.querySelector('#page-listen .listen-tip');
