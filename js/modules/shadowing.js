@@ -291,7 +291,7 @@
         img.className = 'listen-hero';
         img.src = a.img;
         img.alt = '';
-        box.insertBefore(img, titleEl);
+        (titleEl.parentNode || box).insertBefore(img, titleEl);
       }
     }
 
@@ -343,7 +343,9 @@
       }).join('') + '</div>';
 
     var firstSec = $('.listen-sec', box);
-    if (firstSec) box.insertBefore(panel, firstSec);
+    /* 单篇内容包在 .listen-card 里，标题/小节都不是 #listen-body 的直接子节点，
+       必须插到它们的真实父节点下，否则 insertBefore 抛错导致跟读面板不出现。 */
+    if (firstSec) (firstSec.parentNode || box).insertBefore(panel, firstSec);
     else box.appendChild(panel);
   }
 

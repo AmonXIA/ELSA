@@ -2287,6 +2287,9 @@
   function openListenArticle(n) {
     const a = LISTEN_ARTICLES.filter(function (x) { return x.n === n; })[0];
     if (!a) return;
+    // 从闯关地图/书架直接进入单篇时先切到听读页。必须在写入单篇 HTML 之前调用：
+    // showPage('listen') 会触发 renderListen()，放在后面会把刚生成的单篇内容覆盖成目录（表现为点击没反应）。
+    showPage('listen');
     listenStop();
     listenCur = a;
     const sents = listenSents(a.en);
@@ -2324,8 +2327,6 @@
     const box = document.getElementById('listen-body');
     box.setAttribute('data-mode', 'one');
     box.innerHTML = h;
-    // 从闯关地图/书架直接进入单篇时，也要切到听读页（renderListen 在 one 模式下不会覆盖内容）
-    showPage('listen');
     window.scrollTo(0, 0);
   }
   /* ===== 磨耳朵：在线语音（可选，音色更自然） ===== */
@@ -4610,7 +4611,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v45 修复追问不带上问题导致重复讲解'
+  var BUILD_TAG = '2026-12-18 v46 修复绘本跟读点击无反应+回答排在提问下方'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

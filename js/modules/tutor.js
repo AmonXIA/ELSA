@@ -352,10 +352,6 @@
     stopSpeech(); state.paused = false;
     var pauseBtn = document.getElementById('tu-pause'); if (pauseBtn) pauseBtn.textContent = '⏸ 暂停朗读';
     setStatus('正在流式生成并逐句朗读…');
-    var msgs = document.getElementById('tu-msgs');
-    var el = addMsg('ai', '');
-    var pending = '';
-    sentBuf = '';
     /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
     var userText = autoExplain
       ? '请先一句话点明这道题的解题思路，再逐步说清关键步骤，最后指出最容易错的一个点。'
@@ -364,10 +360,16 @@
     if (!state.messages || !state.messages.length) {
       state.messages = [{ role: 'system', content: SYS_TUTOR + (buildContextBlock(state.ctx) ? '\n\n' + buildContextBlock(state.ctx) : '') }];
     }
+    var userIdx = state.messages.length;
     state.messages.push({ role: 'user', content: userText });
     trimHistory();
+    if (userIdx >= state.messages.length) userIdx = state.messages.length - 1;
     try {
+      /* 顺序：先显示「我的提问」，回答气泡创建在它下方，边生成边往下填 */
       if (!autoExplain && question) addMsg('me', question);
+      var el = addMsg('ai', '');
+      var pending = '';
+      sentBuf = '';
       var full = await streamChat(state.messages, function (delta) {
         pending += delta;
         appendDelta(el, delta);
@@ -376,7 +378,7 @@
       feedSpeech('', true);
       finishMsg(el);
       if (!full) {
-        state.messages.pop();
+        state.messages.splice(userIdx, 1);
         el.setAttribute('class', 'tu-msg err');
         el.textContent = '🦊 模型没有返回内容。请点「⚙️ 接口设置」检查接口与模型（关闭思考模式，或换个支持中文的模型）。';
       } else {
@@ -385,7 +387,7 @@
       }
       setStatus('讲完啦～ 可以继续追问，或点「🔁 重听本次」');
     } catch (e) {
-      state.messages.pop();
+      if (state.messages[userIdx] && state.messages[userIdx].role === 'user') state.messages.splice(userIdx, 1);
       finishMsg(el);
       el.setAttribute('class', 'tu-msg err');
       el.textContent = '🦊 ' + (e && e.message ? e.message : String(e));
