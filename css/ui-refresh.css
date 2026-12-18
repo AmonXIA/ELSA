@@ -26,6 +26,9 @@ body.ux-on * { box-sizing: border-box; }
 @keyframes uxFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 @keyframes uxBounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-16px); } }
 @keyframes uxPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+/* 关卡/START 气泡本身带居中 transform，动效必须保留它，否则节点会偏离路线、点错位 */
+@keyframes uxPulseLevel { 0%,100% { transform: translate(-50%, -50%) scale(1); } 50% { transform: translate(-50%, -50%) scale(1.08); } }
+@keyframes uxBubbleBob { 0%,100% { transform: translate(-50%, -100%) translateY(0); } 50% { transform: translate(-50%, -100%) translateY(-16px); } }
 @keyframes uxRise { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
 @keyframes uxZoom { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: scale(1); } }
 @keyframes uxShimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
@@ -147,11 +150,11 @@ body.ux-on .page:not(#page-dashboard) { background: #fff; border-radius: var(--r
 .ux-level:active { transform: translate(-50%, calc(-50% + 4px)); box-shadow: 0 2px 0 var(--green-dark); }
 .ux-level small { font-size: 10px; font-weight: 800; line-height: 1; }
 .ux-level.done { background: var(--green); box-shadow: 0 6px 0 var(--green-dark), 0 10px 18px rgba(0,0,0,.16); }
-.ux-level.current { background: var(--yellow); box-shadow: 0 6px 0 #d9a800, 0 0 0 10px rgba(255,200,0,.32), 0 10px 18px rgba(0,0,0,.18); animation: uxPulse 1.8s ease-in-out infinite; }
+.ux-level.current { background: var(--yellow); box-shadow: 0 6px 0 #d9a800, 0 0 0 10px rgba(255,200,0,.32), 0 10px 18px rgba(0,0,0,.18); animation: uxPulseLevel 1.8s ease-in-out infinite; }
 .ux-level.lock { background: #d8dfe6; box-shadow: 0 6px 0 #b9c2cb; color: #fff; }
 .ux-level .ux-lv-star { position: absolute; bottom: -9px; background: #fff; border: 2px solid var(--yellow); border-radius: 999px; font-size: 9px; padding: 1px 6px; color: #c89000; }
 .ux-level-tag { position: absolute; z-index: 3; transform: translate(-50%, 0); background: #fff; border: 2px solid var(--line); border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 800; color: var(--ink); white-space: nowrap; box-shadow: var(--sh-sm); }
-.ux-start-bubble { position: absolute; z-index: 4; transform: translate(-50%, -100%); background: var(--green); color: #fff; border: 3px solid #fff; border-radius: 14px; padding: 7px 15px; font-size: 12px; font-weight: 900; box-shadow: 0 5px 0 var(--green-dark); animation: uxBounce 2s ease-in-out infinite; cursor: pointer; }
+.ux-start-bubble { position: absolute; z-index: 4; transform: translate(-50%, -100%); background: var(--green); color: #fff; border: 3px solid #fff; border-radius: 14px; padding: 7px 15px; font-size: 12px; font-weight: 900; box-shadow: 0 5px 0 var(--green-dark); animation: uxBubbleBob 2s ease-in-out infinite; cursor: pointer; }
 .ux-start-bubble::after { content: ""; position: absolute; left: 50%; bottom: -9px; margin-left: -7px; width: 12px; height: 12px; background: var(--green); border-right: 3px solid #fff; border-bottom: 3px solid #fff; transform: rotate(45deg); }
 
 /* ===== 当前关卡卡（Duolingo 白卡 + 顶部彩条 + 立体按钮） ===== */

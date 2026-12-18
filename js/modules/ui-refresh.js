@@ -178,7 +178,7 @@
           '<div class="ux-actions">' +
             '<button type="button" class="ux-btn primary" onclick="openListenArticle(' + book.n + ')">▶ 开始听读跟读</button>' +
             '<button type="button" class="ux-btn green" onclick="showPage(\'listen\')">📚 全部 100 本</button>' +
-            '<button type="button" class="ux-btn" onclick="openListenArticle(' + book.n + ')">🎙 录音对比</button>' +
+            '<button type="button" class="ux-btn" onclick="uxIslandStep(\'compare\',' + book.n + ')">🎙 录音对比</button>' +
           '</div>' +
         '</div>' +
         '<div class="ux-side"><div class="ux-card">' +
@@ -190,7 +190,32 @@
           '</div>' +
         '</div></div>';
     }
-    /* ===== 闯关岛屿主视觉（开源项目 Pico English Island 的 Duolingo 岛屿地图手法） ===== */
+    /* 关卡必须进入「标签所写」的模块：直接取 PROFILES 里该模块自己的 act，
+     避免地图里手写一份动作、和左侧栏/数据配置不一致（点「英语语法」却进数学计算的根因）。 */
+  function modAct(id) {
+    var m = profile.modules.filter(function (x) { return x.id === id; })[0];
+    return m ? m.act : "showPage('dashboard')";
+  }
+  /* Elsa 前三关属于同一篇绘本的三个环节：打开绘本后定位到跟读面板的对应动作 */
+  window.uxIslandStep = function (step, n) {
+    try { openListenArticle(n); } catch (e) { return; }
+    var panel = document.getElementById('shadow-panel');
+    if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    var row = document.querySelector('#shadow-panel .sh-row');
+    if (row) row.classList.add('on');
+    if (step === 'listen') {
+      try { if (window.ElsaShadowing) window.ElsaShadowing.playSentence(0); } catch (e) {}
+      if (typeof toast === 'function') toast('🔊 正在播放原版童声第 1 句');
+    } else if (step === 'compare') {
+      var btn = document.querySelector('#shadow-panel .sh-btn-rec') || document.querySelector('#shadow-panel .sh-btn-cmp');
+      if (btn) { btn.style.outline = '3px solid #58CC02'; setTimeout(function () { btn.style.outline = ''; }, 2200); }
+      if (typeof toast === 'function') toast('🎤 先点「我跟读」录音，再点「回放对比」');
+    } else {
+      if (typeof toast === 'function') toast('📖 每句都有中文意思，点句子可单句听原声');
+    }
+  };
+
+  /* ===== 闯关岛屿主视觉（开源项目 Pico English Island 的 Duolingo 岛屿地图手法） ===== */
     var island = document.createElement('div');
     island.id = 'ux-island';
     island.className = 'ux-island';
@@ -198,18 +223,18 @@
     var heroWord = isShawn ? '45 分钟，冲！' : '今天读《' + book.title + '》';
     var lv = isShawn
       ? [
-          { x: 20, y: 72, ic: '➗', t: '计算 3 组', cls: 'done', act: 'Tutor.startFocus()' },
-          { x: 37, y: 40, ic: '♟️', t: '数学思维', cls: 'done', act: "openModule('sx-math')" },
-          { x: 55, y: 68, ic: '🔠', t: '英语语法', cls: 'current', act: 'Tutor.startFocus()' },
-          { x: 73, y: 38, ic: '📖', t: '背诵题库', cls: 'lock', act: "openModule('sx-df')" },
-          { x: 90, y: 62, ic: '🦊', t: '逐题答疑', cls: 'lock', act: 'Tutor.open()' }
+          { x: 20, y: 72, ic: '➗', t: '数学计算', cls: 'done', act: modAct('sx-calc') },
+          { x: 37, y: 40, ic: '♟️', t: '数学思维', cls: 'done', act: modAct('sx-math') },
+          { x: 55, y: 68, ic: '🔠', t: '英语语法', cls: 'current', act: modAct('sx-eng') },
+          { x: 73, y: 38, ic: '📖', t: '道法背诵', cls: 'lock', act: modAct('sx-df') },
+          { x: 90, y: 62, ic: '🦊', t: '小狐狸答疑', cls: 'lock', act: 'Tutor.open()' }
         ]
       : [
-          { x: 20, y: 72, ic: '🌱', t: '听原声', cls: 'done', act: 'openListenArticle(' + book.n + ')' },
-          { x: 37, y: 40, ic: '📖', t: '逐句跟读', cls: 'done', act: 'openListenArticle(' + book.n + ')' },
-          { x: 55, y: 68, ic: '🎤', t: '录音对比', cls: 'current', act: 'openListenArticle(' + book.n + ')' },
-          { x: 73, y: 38, ic: '➗', t: '计算小练', cls: 'lock', act: "showPage('calc')" },
-          { x: 90, y: 62, ic: '🧠', t: '思维小练', cls: 'lock', act: "showPage('think')" }
+          { x: 20, y: 72, ic: '🌱', t: '听原声', cls: 'done', act: "uxIslandStep('listen'," + book.n + ")" },
+          { x: 37, y: 40, ic: '📖', t: '逐句跟读', cls: 'done', act: "uxIslandStep('read'," + book.n + ")" },
+          { x: 55, y: 68, ic: '🎤', t: '录音对比', cls: 'current', act: "uxIslandStep('compare'," + book.n + ")" },
+          { x: 73, y: 38, ic: '➗', t: '计算小练', cls: 'lock', act: modAct('calc') },
+          { x: 90, y: 62, ic: '🧠', t: '思维小练', cls: 'lock', act: modAct('think') }
         ];
     var ih = '<div class="ux-island-sun"></div><div class="ux-cloud c1"></div><div class="ux-cloud c2"></div>' +
       '<svg class="ux-island-svg" viewBox="0 0 1000 330" preserveAspectRatio="none">' +
@@ -217,7 +242,7 @@
       '<path class="ux-road-line" d="M 200 240 C 300 240, 300 130, 370 132 S 480 230, 550 225 S 680 125, 730 126 S 850 205, 900 205"></path>' +
       '</svg>' +
       '<div class="ux-island-cap"><b>' + (isShawn ? '今日闯关路线 · 45 分钟' : '今日闯关路线 · 听 → 跟 → 练') + '</b>' +
-      '<span>' + (isShawn ? '一题一题过，错题由小狐狸流式语音讲解' : '每关一颗星，答完自动进入下一关') + '</span></div>' +
+      '<span>' + (isShawn ? '点关卡进入对应模块，一题一题过；45 分钟逐题闯关在下方卡片' : '点每一关进入对应环节：听 → 跟 → 比 → 练') + '</span></div>' +
       '<div class="ux-island-hero"><img src="' + heroImg + '" alt="伙伴"><div class="ux-hero-bubble">' + esc(heroWord) + '</div></div>';
     lv.forEach(function (n) {
       ih += '<button type="button" class="ux-level ' + n.cls + '" style="left:' + n.x + '%;top:' + n.y + '%" onclick="' + n.act + '">' +
@@ -237,19 +262,19 @@
     path.className = 'ux-path';
     if (isShawn) {
       path.innerHTML = '<div class="ux-path-title">今日闯关路线 · 45 分钟一题一题过</div><div class="ux-path-row">' +
-        '<div class="ux-node" onclick="Tutor.startFocus()"><span class="ux-node-no">1</span><span><div class="ux-node-t">数学计算</div><div class="ux-node-s">3 组 · 30 题</div></span></div>' +
+        '<div class="ux-node" onclick="' + modAct('sx-calc') + '"><span class="ux-node-no">1</span><span><div class="ux-node-t">数学计算</div><div class="ux-node-s">3 组 · 30 题</div></span></div>' +
         '<div class="ux-path-dash"></div>' +
-        '<div class="ux-node" onclick="openModule(\'sx-math\')"><span class="ux-node-no">2</span><span><div class="ux-node-t">数学思维</div><div class="ux-node-s">13 类 · 解题思路</div></span></div>' +
+        '<div class="ux-node" onclick="' + modAct('sx-math') + '"><span class="ux-node-no">2</span><span><div class="ux-node-t">数学思维</div><div class="ux-node-s">13 类 · 解题思路</div></span></div>' +
         '<div class="ux-path-dash"></div>' +
-        '<div class="ux-node" onclick="openModule(\'sx-eng\')"><span class="ux-node-no">3</span><span><div class="ux-node-t">英语语法＋背诵</div><div class="ux-node-s">738 条背诵题库</div></span></div>' +
+        '<div class="ux-node" onclick="' + modAct('sx-eng') + '"><span class="ux-node-no">3</span><span><div class="ux-node-t">英语语法</div><div class="ux-node-s">译林版 · 易错题库</div></span></div>' +
         '</div>';
     } else {
       path.innerHTML = '<div class="ux-path-title">今日跟读路线 · 听 → 跟 → 比</div><div class="ux-path-row">' +
-        '<div class="ux-node" onclick="openListenArticle(' + book.n + ')"><span class="ux-node-no">1</span><span><div class="ux-node-t">听原版音频</div><div class="ux-node-s">固定 MP3 · 不启用系统/在线语音</div></span></div>' +
+        '<div class="ux-node" onclick="uxIslandStep(\'listen\',' + book.n + ')"><span class="ux-node-no">1</span><span><div class="ux-node-t">听原版音频</div><div class="ux-node-s">固定 MP3 · 不启用系统/在线语音</div></span></div>' +
         '<div class="ux-path-dash"></div>' +
-        '<div class="ux-node" onclick="openListenArticle(' + book.n + ')"><span class="ux-node-no">2</span><span><div class="ux-node-t">逐句跟读</div><div class="ux-node-s">每句中文意思＋录音</div></span></div>' +
+        '<div class="ux-node" onclick="uxIslandStep(\'read\',' + book.n + ')"><span class="ux-node-no">2</span><span><div class="ux-node-t">逐句跟读</div><div class="ux-node-s">每句中文意思＋录音</div></span></div>' +
         '<div class="ux-path-dash"></div>' +
-        '<div class="ux-node" onclick="openListenArticle(' + book.n + ')"><span class="ux-node-no">3</span><span><div class="ux-node-t">回放对比</div><div class="ux-node-s">原版音频 vs 我的跟读</div></span></div>' +
+        '<div class="ux-node" onclick="uxIslandStep(\'compare\',' + book.n + ')"><span class="ux-node-no">3</span><span><div class="ux-node-t">回放对比</div><div class="ux-node-s">原版音频 vs 我的跟读</div></span></div>' +
         '</div>';
     }
     dash.insertBefore(path, focus.nextSibling);
