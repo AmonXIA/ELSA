@@ -36,7 +36,7 @@
   function forceOriginalVoice() {
     try {
       LISTEN_USE_FILE = true;          // 只用项目自带的原版固定音频文件
-      listenEngine = 'sys';            // 屏蔽在线 nova 等替代音色
+      listenEngine = 'sys';            // 锁定：AI 设置的在线音色只给小狐狸答疑用，跟读不碰
     } catch (e) {}
   }
 

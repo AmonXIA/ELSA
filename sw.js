@@ -1,5 +1,5 @@
 /* Elsa数学小练 · Service Worker（离线缓存） */
-const CACHE = 'elsa-math-v49';
+const CACHE = 'elsa-math-v50';
 const ASSETS = [
   './elsa.html',
   './css/app.css',

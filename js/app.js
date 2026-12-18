@@ -389,14 +389,15 @@
     m = document.createElement('div');
     m.className = 'modal-backdrop';
     m.id = 'ai-modal';
-    m.innerHTML = '<div class="modal-panel"><div class="modal-head"><h2>🤖 AI 设置（批改草稿 · 在线音色）</h2><button class="modal-close" type="button">✕</button></div>'
+    m.innerHTML = '<div class="modal-panel"><div class="modal-head"><h2>🤖 AI 设置（批改草稿 · 小狐狸答疑语音）</h2><button class="modal-close" type="button">✕</button></div>'
       + '<div style="padding:14px 20px 18px;">'
-      + '<p class="intro">填一个「兼容 OpenAI 接口」的服务即可：<b>批改草稿</b>时会把这题的手写图片发给它；<b>磨耳朵的「在线音色」</b>也会用它合成语音（需要该服务支持 /v1/audio/speech）。地址和密钥只保存在这台设备里。</p>'
+      + '<p class="intro">填一个「兼容 OpenAI 接口」的服务即可：<b>批改草稿</b>时会把这题的手写图片发给它；<b>小狐狸答疑</b>的流式讲解朗读和提问听写也会用它。地址和密钥只保存在这台设备里。</p>'
+      + '<p class="intro" style="line-height:1.8;color:#1a7f5a;">🔒 下面所有语音/音色设置<b>只作用于小狐狸答疑</b>：绘本跟读与磨耳朵始终使用 <b>listen/audio/NN.mp3 原版固定童声</b>，不会被这里的任何在线音色或 TTS 替换。</p>'
       + '<p class="intro" style="line-height:1.9;">常用地址（可直接复制）：<br>OpenAI：https://api.openai.com/v1/chat/completions<br>DeepSeek：https://api.deepseek.com/chat/completions<br>通义千问：https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions<br>智谱：https://open.bigmodel.cn/api/paas/v4/chat/completions<br>月之暗面：https://api.moonshot.cn/v1/chat/completions</p>'
       + '<label class="ai-field">接口地址<input id="ai-url" type="text" placeholder="https://api.openai.com/v1/chat/completions"></label>'
       + '<label class="ai-field">模型名称<input id="ai-model" type="text" placeholder="gpt-4o-mini"></label>'
       + '<label class="ai-field">API Key<input id="ai-key" type="password" placeholder="sk-..."></label>'
-      + '<p class="intro" style="margin-top:12px;">小狐狸语音（可选）：换成<b>中文神经网络音色</b>才会接近真人；默认 OpenAI 的 nova/coral 是针对英语优化的，读中文会有机器腔。选一个方案自动填好，再点答疑抽屉里的「🔈 试听」听效果。</p>'
+      + '<p class="intro" style="margin-top:12px;">🦊 小狐狸答疑语音（可选，仅答疑用）：换成<b>中文神经网络音色</b>才会接近真人；默认 OpenAI 的 nova/coral 是针对英语优化的，读中文会有机器腔。选一个方案自动填好，再点答疑抽屉里的「🔈 试听」听效果。绘本跟读不受影响。</p>'
       + '<label class="ai-field">🎙 音色方案（一键填充）<select id="ai-voice-preset">'
       + '<option value="">— 自定义 / 保持不变 —</option>'
       + '<option value="sf-claire">硅基流动 · 温柔女声 claire（推荐，中文最自然）</option>'
@@ -415,7 +416,7 @@
       + '<label class="ai-field">语气描述（仅 gpt-4o-mini-tts 支持）<input id="ai-tts-instructions" type="text" placeholder="用自然、温柔、稍慢的普通话，像真人老师讲题"></label>'
       + '<label class="ai-field">语速<input id="ai-tts-speed" type="text" placeholder="1（0.9~1.1 更自然）"></label>'
       + '<label class="ai-field">听写模型<input id="ai-stt-model" type="text" placeholder="whisper-1"></label>'
-      + '<p class="intro" style="margin-top:8px;line-height:1.8;">💡 硅基流动（cloud.siliconflow.cn/account/ak 取 Key）国内直连、允许网页跨域，CosyVoice2 中文自然度最好；微软晓晓音色要先用开源 openai-edge-tts 起一个本地代理（http://localhost:5050/v1）才能被网页调用。</p>'
+      + '<p class="intro" style="margin-top:8px;line-height:1.8;">💡 硅基流动（cloud.siliconflow.cn/account/ak 取 Key）国内直连、允许网页跨域，CosyVoice2 中文自然度最好；微软晓晓音色要先用开源 openai-edge-tts 起一个本地代理（http://localhost:5050/v1）才能被网页调用。以上全部只用于小狐狸答疑朗读，绘本跟读固定用原版童声 MP3。</p>'
       + '<p class="intro" style="margin-top:14px;">云同步（Supabase，可选）：填上后每次数据变化会自动存到你的表里，换浏览器或重新发布都不丢。</p>'
       + '<label class="ai-field">Supabase 项目地址<input id="sb-url" type="text" placeholder="https://xxxx.supabase.co"></label>'
       + '<label class="ai-field">anon key<input id="sb-key" type="password" placeholder="eyJhbGciOi..."></label>'
@@ -2203,7 +2204,6 @@
     listenPreview();
   }
   function listenPreview() {
-    if (listenEngine === 'online') { listenTtsSpeak('Hello! I am your English reading friend. Let us read together!', null, function (e) { toast('在线音色试听失败：' + (e && e.message ? e.message : e)); }); return; }
     if (!('speechSynthesis' in window)) return;
     listenWarmupVoices();
     try { window.speechSynthesis.cancel(); } catch (e) {}
@@ -2235,14 +2235,13 @@
       if (pr && pr.catch) pr.catch(function () {});
       listenPlaying = true; listenPaint(true); return;
     }
-    if (listenEngine === 'online') { listenPlaySentence(listenIdx < 0 ? 0 : listenIdx); return; }
     if (window.speechSynthesis.paused) { window.speechSynthesis.resume(); listenPlaying = true; listenPaint(true); return; }
     listenSpeakAt(listenIdx < 0 ? 0 : listenIdx);
   }
   function listenToggle() {
     if (!listenCur) return;
     if (listenPlaying) { listenPause(); return; }
-    if (LISTEN_USE_FILE && listenEngine === 'sys' && !listenPlaying && listenIdx < 0) {
+    if (LISTEN_USE_FILE && !listenPlaying && listenIdx < 0) {
       listenPlayFile(listenCur, function () { LISTEN_USE_FILE = false; listenResume(); });
       return;
     }
@@ -2251,7 +2250,6 @@
   function listenSpeakFrom(i) { listenSpeakAt(i); }
   function listenSpeakAt(i) {
     if (!listenCur) return;
-    if (listenEngine === 'online') { listenPlaySentence(i); return; }
     const list = listenSents(listenCur.en);
     if (i >= list.length) {
       listenPlaying = false; listenIdx = -1;
@@ -2387,82 +2385,21 @@
     box.innerHTML = h;
     window.scrollTo(0, 0);
   }
-  /* ===== 磨耳朵：在线语音（可选，音色更自然） ===== */
-  var LISTEN_TTS_VOICES = ['nova', 'shimmer', 'coral', 'sage', 'alloy', 'echo', 'fable', 'onyx'];
-  var listenEngine = 'sys', listenTtsVoice = 'nova', listenTtsModel = 'gpt-4o-mini-tts';
-  try { listenEngine = localStorage.getItem(pk('listen_engine_v1')) || 'sys'; } catch (e) {}
-  try { listenTtsVoice = localStorage.getItem(pk('listen_tts_voice_v1')) || 'nova'; } catch (e) {}
-  var listenAudio = null, listenCache = {};
-  function listenTtsUrl(u) {
-    let url = (u || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '').replace(/\/audio\/speech$/, '');
-    if (/\/v\d+$/.test(url)) return url + '/audio/speech';
-    if (/^https?:\/\/[^\/]+$/.test(url)) return url + '/v1/audio/speech';
-    return url + '/audio/speech';
-  }
-  function listenSetEngine(e) {
-    if (e === 'online') {
-      const c = aiCfg();
-      if (!c.key || !c.url) { openAiSettings(); toast('在线音色需要先在 AI 设置里填好接口地址和 Key'); return; }
-    }
-    listenStop(true);
-    listenEngine = e;
-    try { localStorage.setItem(pk('listen_engine_v1'), e); } catch (er) {}
-    if (listenCur) openListenArticle(listenCur.n);
-  }
-  function listenSetTtsVoice(v) {
-    listenTtsVoice = v;
-    try { localStorage.setItem(pk('listen_tts_voice_v1'), v); } catch (e) {}
-    listenPreview();
-  }
-  function listenPlayUrl(url, onEnd, onErr) {
-    try {
-      if (listenAudio) { listenAudio.pause(); listenAudio = null; }
-      const a = new Audio(url);
-      a.playbackRate = listenRate;
-      a.onended = function () { if (listenPlaying && onEnd) onEnd(); };
-      a.onerror = function () { if (onErr) onErr(new Error('音频播放失败')); };
-      listenAudio = a;
-      const pr = a.play();
-      if (pr && pr.catch) pr.catch(function (e) { if (onErr) onErr(e); });
-    } catch (e) { if (onErr) onErr(e); }
-  }
-  function listenTtsSpeak(text, onEnd, onErr) {
-    const c = aiCfg();
-    if (!c.key || !c.url) { if (onErr) onErr(new Error('还没配置 AI 接口（点右上角齿轮）')); return; }
-    const key = listenTtsVoice + '|' + text;
-    if (listenCache[key]) { listenPlayUrl(listenCache[key], onEnd, onErr); return; }
-    const body = { model: listenTtsModel, input: text, voice: listenTtsVoice, response_format: 'mp3' };
-    fetch(listenTtsUrl(c.url), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
-      body: JSON.stringify(body)
-    }).then(function (res) {
-      if (!res.ok) return res.text().then(function (raw) { throw new Error('HTTP ' + res.status + '：' + String(raw).slice(0, 100)); });
-      return res.blob();
-    }).then(function (blob) {
-      const url = URL.createObjectURL(blob);
-      listenCache[key] = url;
-      listenPlayUrl(url, onEnd, onErr);
-    }).catch(function (e) { if (onErr) onErr(e); });
-  }
+  /* ===== 磨耳朵 / 绘本跟读：语音锁定 =====
+     用户明确要求：AI 设置里的在线音色、TTS、中文自然音色方案只服务于「小狐狸答疑」，
+     绝不应用到绘本跟读/磨耳朵。这里只保留原版固定童声音频 listen/audio/NN.mp3
+     与设备自带语音（英文），彻底移除旧的「在线 nova 音色」切换路径；
+     listenEngine 保留为常量 'sys' 供 shadowing.js 的 forceOriginalVoice() 兼容赋值。 */
+  var listenEngine = 'sys';
+  var listenAudio = null;
+  try { localStorage.removeItem(pk('listen_engine_v1')); } catch (e) {}
+  try { localStorage.removeItem(pk('listen_tts_voice_v1')); } catch (e) {}
   function listenFinishAll() {
     listenPlaying = false; listenIdx = -1;
     if (listenCur) listenMarkDone(listenCur.n);
     if (typeof completeModule === 'function' && listenCur) completeModule('listen', '磨耳朵', 3, '听完《' + listenCur.title + '》');
     toast('听完一篇！已记录打卡');
     listenPaint(true);
-  }
-  function listenPlaySentence(i) {
-    const list = listenSents(listenCur.en);
-    if (i >= list.length) { listenFinishAll(); return; }
-    listenIdx = i; listenPlaying = true; listenPaint(false);
-    listenTtsSpeak(list[i], function () { if (listenPlaying) listenPlaySentence(i + 1); }, function (e) {
-      listenPlaying = false;
-      listenEngine = 'sys';
-      try { localStorage.setItem(pk('listen_engine_v1'), 'sys'); } catch (er) {}
-      toast('在线音色不可用，已切回设备语音：' + (e && e.message ? e.message : e));
-      if (listenCur) openListenArticle(listenCur.n);
-    });
   }
   function listenRefreshVoiceUI() {
     listenVoice = listenPickVoice();
@@ -4669,7 +4606,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v49 中文自然音色方案+成段合成+语音服务独立配置'
+  var BUILD_TAG = '2026-12-18 v50 语音设置只作用于小狐狸答疑·绘本跟读固定原版童声'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====
