@@ -719,7 +719,12 @@
       finishMsg(el);
       el.setAttribute('class', 'tu-msg err');
       el.textContent = '🦊 ' + (e && e.message ? e.message : String(e));
-      setStatus('需要配置接口：点「⚙️ 接口设置」');
+      var em = (e && e.message) ? String(e.message) : String(e);
+      /* 只有「确实没配置」才提示去填接口；401/CORS/网络失败要说清真实原因，
+         否则用户会误以为自己填过的 API 配置丢了。 */
+      setStatus(/还没填接口|接口地址和 API Key/.test(em)
+        ? '需要配置接口：点「⚙️ 接口设置」'
+        : '⚠️ 接口调用失败（配置还在）：' + em.slice(0, 70));
     } finally {
       state.busy = false; state.abort = null;
     }
@@ -1028,23 +1033,30 @@
       Tutor.openFor({ q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label, options: q.options || null }, true);
     }
   }
-  function saveWrongItems(list) {
+  function saveWrongItems(list, quiet) {
+    /* wrongBook 是 app.js 里的顶层 let，不是 window 属性；
+       必须走 app.js 暴露的 addWrongItems，否则 typeof window.wrongBook === 'undefined' 会直接静默返回。 */
     try {
-      if (typeof window.wrongBook === 'undefined') return;
+      if (typeof window.addWrongItems === 'function') { window.addWrongItems(list, quiet); return; }
+    } catch (e) { tuToast('加入错题本失败：' + (e && e.message ? e.message : e)); return; }
+    /* 兜底：直接写当前孩子的错题本存储键 */
+    try {
+      var prof = (location.search.match(/[?&]p=(elsa|shawn)\b/) || [])[1] || localStorage.getItem('elsa_profile_v1') || 'elsa';
+      var key = 'sxmath_wrongbook_v1::' + prof;
+      var book = JSON.parse(localStorage.getItem(key) || '[]') || [];
       var added = 0;
-      list.forEach(function (r) {
-        if (window.wrongBook.some(function (w) { return w.q === r.q; })) return;
-        window.wrongBook.push({
-          id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7),
-          typeId: 'tutor', typeTitle: r.topic, q: r.q, a: r.answer, time: new Date().toLocaleString()
-        });
+      (list || []).forEach(function (r) {
+        if (!r || !r.q || book.some(function (w) { return w.q === r.q; })) return;
+        book.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关', q: r.q, a: r.answer, time: new Date().toLocaleString() });
         added++;
       });
-      if (typeof window.saveWrongBook === 'function') window.saveWrongBook();
-      if (typeof window.updateWrongBadge === 'function') window.updateWrongBadge();
-      if (typeof window.renderWrongBook === 'function') window.renderWrongBook();
-      tuToast('已把 ' + added + ' 道错题加入错题本');
-    } catch (e) {}
+      if (added) {
+        localStorage.setItem(key, JSON.stringify(book));
+        if (typeof window.updateWrongBadge === 'function') window.updateWrongBadge();
+        if (typeof window.renderWrongBook === 'function') window.renderWrongBook();
+      }
+      if (!quiet) tuToast(added ? '已把 ' + added + ' 道错题加入错题本' : '这些错题已经在错题本里了');
+    } catch (e) { tuToast('加入错题本失败：' + (e && e.message ? e.message : e)); }
   }
   function finishFocus() {
     var f = state.focus; if (!f) return;
@@ -1062,7 +1074,7 @@
       : '别急，先把错题逐题听一遍语音讲解，弄清「先算什么、再算什么」，明天从同一题库再跑 15 分钟。';
     var html = '<div class="tf-summary">' +
       '<div class="tf-sum-head"><img src="' + FACE + '" alt="小狐狸老师"><div><h2>🎯 本轮总结 · ' + tuEsc(f.label) + '</h2>' +
-      '<p>专注 ' + mins + ' 分钟 · 一题一题过，错题已自动进讲解队列</p></div></div>' +
+      '<p>专注 ' + mins + ' 分钟 · 一题一题过，错题已自动收进错题本</p></div></div>' +
       '<div class="tf-kpis">' +
         '<div class="tf-kpi"><b>' + done + '</b><span>完成题数</span></div>' +
         '<div class="tf-kpi good"><b>' + ok + '</b><span>答对</span></div>' +
@@ -1102,6 +1114,8 @@
     });
     var wb = document.getElementById('tf-to-wb');
     if (wb) wb.addEventListener('click', function () { saveWrongItems(wrongs); });
+    /* 本轮错题自动进错题本，不必再手动点按钮 */
+    saveWrongItems(wrongs, true);
     state.focus = null;
   }
 

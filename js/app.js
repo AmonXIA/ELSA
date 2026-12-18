@@ -294,6 +294,26 @@
     wrongBook.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId, typeTitle: p.title, q: p.q, a: p.a, time: new Date().toLocaleString() });
     saveWrongBook(); updateAddedMarks(); updateWrongBadge(); toast('已加入错题本');
   }
+  /* 小狐狸逐题闯关：本轮错题批量收进错题本。
+     wrongBook 是顶层 let（全局词法绑定，不挂在 window 上），
+     所以必须由 app.js 提供函数给 tutor.js 调用，不能在模块里读 window.wrongBook。 */
+  function addWrongItems(list, quiet) {
+    if (!list || !list.length) { if (!quiet) toast('本轮没有错题可加入'); return 0; }
+    let added = 0;
+    list.forEach(function (r) {
+      if (!r || !r.q) return;
+      if (wrongBook.some(w => w.q === r.q)) return;
+      wrongBook.push({
+        id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7),
+        typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关',
+        q: r.q, a: r.answer, time: new Date().toLocaleString()
+      });
+      added++;
+    });
+    if (added) { saveWrongBook(); updateWrongBadge(); renderWrongBook(); }
+    if (!quiet) toast(added ? '已把 ' + added + ' 道错题加入错题本' : '这些错题已经在错题本里了');
+    return added;
+  }
   function removeWrong(id) { wrongBook = wrongBook.filter(w => w.id !== id); saveWrongBook(); renderWrongBook(); updateAddedMarks(); updateWrongBadge(); }
   function clearWrongBook() {
     if (!wrongBook.length) { toast('错题本已经是空的'); return; }
@@ -369,8 +389,30 @@
   // ===== 分步批改：逐行验算学生自己写的步骤，指出第几步不成立 =====
   // ===== AI 读草稿：把手写草稿图片交给视觉模型，直接指出错在哪一步 =====
   const AI_CFG_KEY = 'math_ai_cfg_v1';
-  function aiCfg() { try { return JSON.parse(lsGet(AI_CFG_KEY) || '{}') || {}; } catch (e) { return {}; } }
-  function saveAiCfg(c) { try { localStorage.setItem(pk(AI_CFG_KEY), JSON.stringify(c)); } catch (e) {} }
+  /* 接口地址/Key 是「这台设备」的凭据，不属于某个孩子。
+     旧版只写到 pk() 带后缀的键，切到 Shawn 就会读到空的 → 看起来配置丢了。
+     读取：当前孩子 → 设备共享键 → 另一个孩子 → 跳过 '{}' 空壳。
+     保存：设备共享键 + 两个孩子各写一份，切来切去都不丢。 */
+  function aiCfg() {
+    try {
+      const keys = [pk(AI_CFG_KEY), AI_CFG_KEY, AI_CFG_KEY + '::elsa', AI_CFG_KEY + '::shawn'];
+      for (let i = 0; i < keys.length; i++) {
+        const raw = localStorage.getItem(keys[i]);
+        if (!raw) continue;
+        const c = JSON.parse(raw);
+        if (c && (c.url || c.key || c.ttsUrl || c.ttsKey)) return c;
+      }
+    } catch (e) {}
+    return {};
+  }
+  function saveAiCfg(c) {
+    try {
+      const s = JSON.stringify(c);
+      localStorage.setItem(AI_CFG_KEY, s);
+      localStorage.setItem(AI_CFG_KEY + '::elsa', s);
+      localStorage.setItem(AI_CFG_KEY + '::shawn', s);
+    } catch (e) {}
+  }
   /* 中文自然音色一键预设：聊天可以留在 DeepSeek，发音单独走音色服务 */
   const VOICE_PRESETS = {
     'sf-claire': { ttsUrl: 'https://api.siliconflow.cn/v1', ttsKey: '', ttsModel: 'FunAudioLLM/CosyVoice2-0.5B', ttsVoice: 'FunAudioLLM/CosyVoice2-0.5B:claire', ttsInstructions: '', ttsSpeed: '0.95' },
@@ -391,7 +433,7 @@
     m.id = 'ai-modal';
     m.innerHTML = '<div class="modal-panel"><div class="modal-head"><h2>🤖 AI 设置（批改草稿 · 小狐狸答疑语音）</h2><button class="modal-close" type="button">✕</button></div>'
       + '<div style="padding:14px 20px 18px;">'
-      + '<p class="intro">填一个「兼容 OpenAI 接口」的服务即可：<b>批改草稿</b>时会把这题的手写图片发给它；<b>小狐狸答疑</b>的流式讲解朗读和提问听写也会用它。地址和密钥只保存在这台设备里。</p>'
+      + '<p class="intro">填一个「兼容 OpenAI 接口」的服务即可：<b>批改草稿</b>时会把这题的手写图片发给它；<b>小狐狸答疑</b>的流式讲解朗读和提问听写也会用它。地址和密钥只保存在这台设备里，<b>按设备共享，切换 Elsa / Shawn 不会丢</b>。</p>'
       + '<p class="intro" style="line-height:1.8;color:#1a7f5a;">🔒 下面所有语音/音色设置<b>只作用于小狐狸答疑</b>：绘本跟读与磨耳朵始终使用 <b>listen/audio/NN.mp3 原版固定童声</b>，不会被这里的任何在线音色或 TTS 替换。</p>'
       + '<p class="intro" style="line-height:1.9;">常用地址（可直接复制）：<br>OpenAI：https://api.openai.com/v1/chat/completions<br>DeepSeek：https://api.deepseek.com/chat/completions<br>通义千问：https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions<br>智谱：https://open.bigmodel.cn/api/paas/v4/chat/completions<br>月之暗面：https://api.moonshot.cn/v1/chat/completions</p>'
       + '<label class="ai-field">接口地址<input id="ai-url" type="text" placeholder="https://api.openai.com/v1/chat/completions"></label>'
@@ -450,7 +492,7 @@
         table: (m.querySelector('#sb-table') || {}).value || 'elsa_kv'
       });
       sbFill();
-      if (sbReady()) { syncPush(true).then(function () { toast('äº‘åŒæ­¥å·²å¼€å¯'); }).catch(function (e) { toast('äº‘åŒæ­¥å¤±è´¥ï¼š' + e.message); }); }
+      if (sbReady()) { syncPush(true).then(function () { toast('云同步已开启'); }).catch(function (e) { toast('云同步失败：' + e.message); }); }
     });
     sbFill();
     m.querySelector('#ai-save').addEventListener('click', function () {
@@ -4606,7 +4648,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v51 闯关地图关卡与模块一一对应·修复 current 关卡偏位'
+  var BUILD_TAG = '2026-12-18 v52 闯关错题自动进错题本 · API 配置按设备共享不再丢'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====
