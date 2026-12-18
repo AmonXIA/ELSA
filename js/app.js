@@ -4611,7 +4611,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v46 修复绘本跟读点击无反应+回答排在提问下方'
+  var BUILD_TAG = '2026-12-18 v47 语音不出声与麦克风不可用修复(在线TTS/STT兜底)'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

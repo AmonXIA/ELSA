@@ -7,7 +7,8 @@
   var FACE = './assets/fox-teacher.png?v=44';
   var FOCUS_SEC = 45 * 60;
   var state = {
-    voiceOn: true, paused: false, speaking: false, queue: [],
+    voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
+    ttsMode: '', ttsAudio: null,
     messages: [], ctx: null, busy: false, abort: null,
     focus: null, timer: null
   };
@@ -23,7 +24,20 @@
   }
   function cfg() {
     try { if (typeof window.aiCfg === 'function') return window.aiCfg() || {}; } catch (e) {}
-    try { return JSON.parse(localStorage.getItem('math_ai_cfg_v1') || '{}') || {}; } catch (e) { return {}; }
+    /* ⚙️ 接口设置保存的是 pk('math_ai_cfg_v1')（带当前孩子后缀），
+       这里必须同时兼容带后缀与不带后缀两种键，否则会误报「还没填接口」。 */
+    try {
+      var raw = localStorage.getItem('math_ai_cfg_v1');
+      if (!raw) {
+        var prof = 'elsa';
+        try {
+          var q = (location.search.match(/[?&]p=(elsa|shawn)\b/) || [])[1];
+          prof = q || localStorage.getItem('elsa_profile_v1') || 'elsa';
+        } catch (e2) {}
+        raw = localStorage.getItem('math_ai_cfg_v1::' + prof);
+      }
+      return JSON.parse(raw || '{}') || {};
+    } catch (e) { return {}; }
   }
   function endpoint(u) {
     try { if (typeof window.aiEndpoint === 'function') return window.aiEndpoint(u); } catch (e) {}
@@ -43,41 +57,171 @@
   }
 
   /* ============ 语音：按句流式朗读（只用于 AI 讲解，绝不碰绘本原版童声） ============ */
+  function voices() {
+    if (!('speechSynthesis' in window)) return [];
+    try { return window.speechSynthesis.getVoices() || []; } catch (e) { return []; }
+  }
   function pickZhVoice() {
-    if (!('speechSynthesis' in window)) return null;
-    var vs = [];
-    try { vs = window.speechSynthesis.getVoices() || []; } catch (e) {}
-    return vs.filter(function (v) { return /^zh/i.test(v.lang || ''); })[0] || null;
+    var vs = voices();
+    return vs.filter(function (v) { return /^zh/i.test(v.lang || ''); })[0]
+      || vs.filter(function (v) { return /Chinese|中文|普通话|Huihui|Yaoyao|Kangkang|Xiaoxiao|Yunxi/i.test(v.name || ''); })[0]
+      || null;
   }
+  function pickAnyVoice() {
+    var vs = voices();
+    return vs.filter(function (v) { return v.localService; })[0] || vs[0] || null;
+  }
+  /* 浏览器要求「用户手势」才允许发声；抽屉里任何点击都先解锁一次。
+     同时 resume() 修复 Chrome/Edge 在 cancel() 之后 synthesis 卡在 paused 的问题。 */
+  function unlockSpeech() {
+    try {
+      if (!('speechSynthesis' in window)) return false;
+      var s = window.speechSynthesis;
+      s.resume();
+      if (!state.unlocked) {
+        state.unlocked = true;
+        var u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0; u.rate = 1;
+        try { s.speak(u); } catch (e) {}
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+  var speechGen = 0, speechFailCount = 0;
   function stopSpeech() {
+    speechGen++;
     state.queue = []; state.speaking = false;
-    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+    try {
+      if (state.ttsAudio) { state.ttsAudio.pause(); state.ttsAudio = null; }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.resume();
+      }
+    } catch (e) {}
   }
-  function speakNext() {
-    if (!state.voiceOn || state.paused || !state.queue.length || !('speechSynthesis' in window)) {
+  function noteSpeechFail(err) {
+    speechFailCount++;
+    try {
+      if (speechFailCount <= 2) {
+        var s = document.getElementById('tu-status');
+        if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：可点「🔈 试听」测试；本机若无中文语音包会自动切在线音色';
+      }
+    } catch (e) {}
+  }
+  /* 浏览器没装中文语音包时的兜底：复用「接口设置」里同一个 OpenAI 兼容服务的
+     /audio/speech（OpenAI / 硅基流动 / 部分兼容网关支持），不需要再加一家 API。 */
+  function ttsUrl(u) {
+    var x = (u || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '').replace(/\/audio\/speech$/, '');
+    if (/\/v\d+$/.test(x)) return x + '/audio/speech';
+    if (/^https?:\/\/[^\/]+$/.test(x)) return x + '/v1/audio/speech';
+    return x + '/audio/speech';
+  }
+  function sttUrl(u) {
+    var x = (u || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '').replace(/\/audio\/(speech|transcriptions)$/, '');
+    if (/\/v\d+$/.test(x)) return x + '/audio/transcriptions';
+    if (/^https?:\/\/[^\/]+$/.test(x)) return x + '/v1/audio/transcriptions';
+    return x + '/audio/transcriptions';
+  }
+  function ttsAvailable() { var c = cfg(); return !!(c.key && c.url); }
+  function onlineSpeak(text, cb) {
+    var c = cfg();
+    if (!c.key || !c.url) { cb(false, 'no-config'); return; }
+    fetch(ttsUrl(c.url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
+      body: JSON.stringify({ model: c.ttsModel || 'gpt-4o-mini-tts', input: text, voice: c.ttsVoice || 'nova', response_format: 'mp3' })
+    }).then(function (res) {
+      if (!res.ok) return res.text().then(function (raw) { throw new Error('HTTP ' + res.status + ' ' + String(raw).slice(0, 80)); });
+      return res.blob();
+    }).then(function (blob) {
+      var a = new Audio(URL.createObjectURL(blob));
+      state.ttsAudio = a;
+      a.onended = function () { if (state.ttsAudio === a) state.ttsAudio = null; cb(true); };
+      a.onerror = function () { cb(false, 'audio-error'); };
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function (e) { cb(false, (e && e.name) || 'play-blocked'); });
+    }).catch(function (e) { cb(false, (e && e.message) || 'tts-failed'); });
+  }
+  function speakNext(attempt) {
+    attempt = attempt || 0;
+    if (!state.voiceOn || state.paused || !state.queue.length) {
       if (!state.queue.length) state.speaking = false;
       return;
     }
     state.speaking = true;
     var text = state.queue.shift();
+    var gen = speechGen;
+    if (state.ttsMode === 'online') {
+      onlineSpeak(text, function (ok, err) {
+        if (gen !== speechGen) return;
+        if (!ok) { noteSpeechFail(err); state.ttsMode = ''; }
+        speakNext(0);
+      });
+      return;
+    }
+    if (!('speechSynthesis' in window)) {
+      if (ttsAvailable()) { state.ttsMode = 'online'; state.queue.unshift(text); speakNext(0); }
+      else { noteSpeechFail('browser-no-tts'); speakNext(0); }
+      return;
+    }
+    var synth = window.speechSynthesis;
     var u = new SpeechSynthesisUtterance(text);
-    u.lang = 'zh-CN'; u.rate = 1.03; u.pitch = 1.02;
-    var v = pickZhVoice(); if (v) u.voice = v;
-    u.onend = function () { speakNext(); };
-    u.onerror = function () { speakNext(); };
-    try { window.speechSynthesis.speak(u); } catch (e) { state.speaking = false; }
+    u.rate = 1.03; u.pitch = 1.02; u.volume = 1;
+    var zh = pickZhVoice();
+    if (zh) { u.voice = zh; u.lang = zh.lang || 'zh-CN'; }
+    else {
+      /* 系统没装中文音色时，不能把 lang 硬设成 zh-CN —— Edge/Chrome 会直接
+         synthesis-failed 且完全静音。退回到系统默认音色，还不行就换在线音色。 */
+      var any = pickAnyVoice();
+      if (any) { u.voice = any; u.lang = any.lang || ''; }
+    }
+    var settled = false, timer = null;
+    function settle(ok, err) {
+      if (settled || gen !== speechGen) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (ok) { speakNext(0); return; }
+      noteSpeechFail(err);
+      /* 失败先重试一次（语音列表可能刚加载完）；仍失败且已配接口就切在线音色，
+         绝不能让 state.speaking 卡在 true 导致后续再也不发声 */
+      if (attempt < 1 && state.voiceOn && !state.paused) {
+        state.queue.unshift(text);
+      } else if (ttsAvailable()) {
+        state.ttsMode = 'online';
+        state.queue.unshift(text);
+        setStatus('🔊 本机语音不可用，已切换在线音色朗读（接口设置里的 /audio/speech）');
+      }
+      setTimeout(function () { speakNext(attempt + 1); }, 0);
+    }
+    u.onstart = function () { if (timer) { clearTimeout(timer); timer = null; } };
+    u.onend = function () { settle(true); };
+    u.onerror = function (e) { settle(false, (e && e.error) || 'synthesis-failed'); };
+    try {
+      synth.resume();
+      synth.speak(u);
+      /* 看门狗：speak 被自动播放策略拦截时不会触发任何事件，1.8s 后主动放行队列 */
+      timer = setTimeout(function () {
+        try { synth.cancel(); } catch (e) {}
+        settle(false, 'no-start');
+      }, 1800);
+    } catch (e) { settle(false, 'exception'); }
   }
   var sentBuf = '';
   function feedSpeech(delta, flush) {
     if (!state.voiceOn) return;
     sentBuf += String(delta || '');
     var m;
-    while ((m = sentBuf.match(/^([^。！？!?；;\n]{4,}[。！？!?；;\n])/)) !== null) {
+    while ((m = sentBuf.match(/^([^。！？!?；;\n]{2,}[。！？!?；;\n])/)) !== null) {
       state.queue.push(m[1].trim());
       sentBuf = sentBuf.slice(m[0].length);
       if (!state.speaking && !state.paused) speakNext();
     }
-    if (flush && sentBuf.trim().length >= 4) {
+    /* 长时间没有句末标点也要按块朗读，避免整段憋到最后才出声 */
+    if (!flush && sentBuf.length >= 70) {
+      state.queue.push(sentBuf.trim()); sentBuf = '';
+      if (!state.speaking && !state.paused) speakNext();
+    }
+    if (flush && sentBuf.trim().length >= 2) {
       state.queue.push(sentBuf.trim());
       sentBuf = '';
       if (!state.speaking && !state.paused) speakNext();
@@ -108,6 +252,7 @@
         '<div class="tu-voicebar">' +
           '<button type="button" id="tu-pause">⏸ 暂停朗读</button>' +
           '<button type="button" id="tu-replay">🔁 重听本次</button>' +
+          '<button type="button" id="tu-test">🔈 试听</button>' +
           '<button type="button" id="tu-stop">⏹ 停止朗读</button>' +
           '<button type="button" id="tu-settings">⚙️ 接口设置</button>' +
         '</div>' +
@@ -119,6 +264,7 @@
         '</div>' +
         '<div class="tu-inputbar">' +
           '<button type="button" class="tu-mic" id="tu-mic" title="点一下说话，自动转成文字">🎤</button>' +
+          '<button type="button" class="tu-mic" id="tu-mic-online" title="在线听写：录音后用接口设置里的 /audio/transcriptions 识别（浏览器语音不可用时的备用）">🌐</button>' +
           '<input id="tu-input" type="text" placeholder="点 🎤 说话，或打字追问…" autocomplete="off">' +
           '<button type="button" id="tu-send">发送 ➤</button>' +
         '</div>' +
@@ -127,6 +273,8 @@
 
     d.querySelector('#tu-close').addEventListener('click', closeDrawer);
     d.addEventListener('click', function (e) { if (e.target === d) closeDrawer(); });
+    /* 任何一次真实点击都用来解锁浏览器语音（自动播放策略要求用户手势） */
+    d.addEventListener('click', unlockSpeech, true);
     d.querySelector('#tu-voice').addEventListener('click', function () {
       state.voiceOn = !state.voiceOn;
       this.textContent = state.voiceOn ? '🔊 语音开' : '🔇 语音关';
@@ -147,6 +295,25 @@
       d.querySelector('#tu-pause').textContent = '⏸ 暂停朗读';
       sentBuf = ''; feedSpeech(last, true);
     });
+    d.querySelector('#tu-test').addEventListener('click', function () {
+      var ok = unlockSpeech();
+      var zh = pickZhVoice(), any = pickAnyVoice();
+      if (!ok) { tuToast('这个浏览器不支持网页语音'); return; }
+      stopSpeech(); state.paused = false;
+      var t = d.querySelector('#tu-pause'); if (t) t.textContent = '⏸ 暂停朗读';
+      setStatus(zh ? '🔈 正在试听：' + (zh.name || '中文音色')
+        : (ttsAvailable() ? '🔈 正在试听在线音色（本机无中文语音包）' : '🔈 正在试听（系统默认音色）'));
+      if (!zh && ttsAvailable()) {
+        state.ttsMode = 'online';
+        onlineSpeak('你好，我是小狐狸老师，现在给你讲这道题。', function (ok, err) {
+          setStatus(ok ? '✅ 在线语音正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：检查接口是否支持 /audio/speech');
+        });
+        return;
+      }
+      state.queue.push('你好，我是小狐狸老师，现在给你讲这道题。');
+      speakNext();
+      if (!zh && !any && !ttsAvailable()) setStatus('⚠️ 本机没有任何语音包且未配置接口：请在系统里安装中文语音包，或在 ⚙️ 接口设置里填支持 /audio/speech 的服务');
+    });
     d.querySelector('#tu-stop').addEventListener('click', stopSpeech);
     d.querySelector('#tu-settings').addEventListener('click', function () {
       try { if (typeof window.openAiSettings === 'function') window.openAiSettings(); }
@@ -163,57 +330,140 @@
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     var rec = null, recOn = false;
     var mic = d.querySelector('#tu-mic');
+    var mic2 = d.querySelector('#tu-mic-online');
+    var MIC_TIPS = {
+      'network': '浏览器语音识别要连云端服务，当前网络不通（国内常见）→ 点「🌐 在线听写」',
+      'service-not-allowed': '浏览器语音服务被禁用 → 点「🌐 在线听写」',
+      'not-allowed': '麦克风/语音权限被拒绝 → 点地址栏左侧锁形图标允许',
+      'audio-capture': '没检测到麦克风设备 → 检查系统录音设备',
+      'no-speech': '没听到声音 → 靠近麦克风再试一次',
+      'aborted': '已取消，可重新点 🎤'
+    };
     function micOff(tip) {
       recOn = false;
       mic.classList.remove('on');
       mic.textContent = '🎤';
       setStatus(tip || '边生成边读给你听，可随时追问');
     }
+    function startBrowserRec() {
+      try {
+        rec = new SR();
+        rec.lang = 'zh-CN';
+        rec.continuous = false;
+        rec.interimResults = true;
+        var finalText = '';
+        rec.onresult = function (ev) {
+          var interim = '';
+          for (var i = ev.resultIndex; i < ev.results.length; i++) {
+            var t = ev.results[i][0].transcript;
+            if (ev.results[i].isFinal) finalText += t;
+            else interim += t;
+          }
+          var inp = d.querySelector('#tu-input');
+          inp.value = finalText || interim;
+          setStatus('🎙 正在听… ' + (finalText || interim));
+        };
+        rec.onerror = function (ev) {
+          var err = ev.error || '未知原因';
+          micOff('语音输入不可用：' + err + '。' + (MIC_TIPS[err] || '可直接打字'));
+          tuToast('语音输入失败（' + err + '）：' + (MIC_TIPS[err] || '可直接打字'));
+        };
+        rec.onend = function () {
+          if (!recOn) return;
+          micOff();
+          var inp = d.querySelector('#tu-input');
+          var t = inp.value.trim();
+          if (t) { setStatus('🎙 已转成文字，正在提问…'); setTimeout(function () { send(); }, 350); }
+        };
+        rec.start();
+        recOn = true;
+        mic.classList.add('on');
+        mic.textContent = '⏹';
+        setStatus('🎙 正在听… 说完自动转成文字并提问');
+      } catch (e) {
+        micOff();
+        tuToast('无法启动麦克风：' + (e && e.message ? e.message : '未知错误'));
+      }
+    }
     if (!SR) {
-      mic.title = '当前浏览器不支持语音输入，请用 Chrome / Edge 打开';
-      mic.addEventListener('click', function () { tuToast('语音输入需要 Chrome / Edge 浏览器；也可以直接打字追问'); });
+      mic.title = '当前浏览器不支持语音输入，请用 Chrome / Edge 打开，或点「🌐 在线听写」';
+      mic.addEventListener('click', function () { tuToast('语音输入需要 Chrome / Edge；也可以点「🌐 在线听写」或直接打字追问'); });
     } else {
       mic.addEventListener('click', function () {
         if (recOn) { try { rec.stop(); } catch (e) {} micOff(); return; }
-        try {
-          rec = new SR();
-          rec.lang = 'zh-CN';
-          rec.continuous = false;
-          rec.interimResults = true;
-          var finalText = '';
-          rec.onresult = function (ev) {
-            var interim = '';
-            for (var i = ev.resultIndex; i < ev.results.length; i++) {
-              var t = ev.results[i][0].transcript;
-              if (ev.results[i].isFinal) finalText += t;
-              else interim += t;
-            }
-            var inp = d.querySelector('#tu-input');
-            inp.value = finalText || interim;
-            setStatus('🎙 正在听… ' + (finalText || interim));
-          };
-          rec.onerror = function (ev) {
-            micOff('语音输入不可用：' + (ev.error || '未知原因') + '，可直接打字');
-            tuToast('语音输入失败（' + (ev.error || '未知') + '），请检查麦克风权限，或直接打字');
-          };
-          rec.onend = function () {
-            if (!recOn) return;
-            micOff();
-            var inp = d.querySelector('#tu-input');
-            var t = inp.value.trim();
-            if (t) { setStatus('🎙 已转成文字，正在提问…'); setTimeout(function () { send(); }, 350); }
-          };
-          rec.start();
-          recOn = true;
-          mic.classList.add('on');
-          mic.textContent = '⏹';
-          setStatus('🎙 正在听… 说完自动转成文字并提问');
-        } catch (e) {
-          micOff();
-          tuToast('无法启动麦克风：' + (e && e.message ? e.message : '未知错误'));
-        }
+        /* 先显式申请麦克风权限：Edge/Chrome 的 webkitSpeechRecognition 常因为
+           站点没拿到录音权限而直接 audio-capture / not-allowed，点了没反应。 */
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+            try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+            startBrowserRec();
+          }).catch(function (e) {
+            micOff('🎤 麦克风权限未开启（' + (e && e.name ? e.name : 'denied') + '）：点地址栏左侧锁形图标允许麦克风，或点「🌐 在线听写」');
+            tuToast('请先允许麦克风权限，再点 🎤 说话');
+          });
+        } else startBrowserRec();
       });
     }
+    /* ===== 备用：在线听写（录音 + OpenAI 兼容 /audio/transcriptions）=====
+       浏览器语音识别走云端服务，国内常被拦；这里用同一个接口设置转录，
+       支持 whisper-1 / SenseVoice 等兼容模型，不需要额外一家 API。 */
+    var onlineRec = null, onlineStream = null, onlineChunks = [], onlineOn = false;
+    function onlineOff(tip) {
+      onlineOn = false;
+      mic2.classList.remove('on'); mic2.textContent = '🌐';
+      if (tip) setStatus(tip);
+    }
+    mic2.addEventListener('click', function () {
+      if (onlineOn) { try { onlineRec.stop(); } catch (e) {} return; }
+      var c = cfg();
+      if (!c.key || !c.url) { tuToast('在线听写需要先在「⚙️ 接口设置」里填接口地址和 Key'); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+        tuToast('这个浏览器不支持录音；可直接打字追问'); return;
+      }
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        onlineStream = stream; onlineChunks = [];
+        var mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].filter(function (m) {
+          try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; }
+        })[0];
+        onlineRec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        onlineRec.ondataavailable = function (e) { if (e.data && e.data.size) onlineChunks.push(e.data); };
+        onlineRec.onstop = function () {
+          try { onlineStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+          var blob = new Blob(onlineChunks, { type: onlineRec.mimeType || 'audio/webm' });
+          onlineOff();
+          if (!blob.size) { setStatus('没录到声音，再点 🌐 试一次'); return; }
+          setStatus('🌐 正在识别录音…');
+          var fd = new FormData();
+          fd.append('file', blob, 'speech.webm');
+          fd.append('model', c.sttModel || 'whisper-1');
+          fetch(sttUrl(c.url), {
+            method: 'POST', headers: { 'Authorization': 'Bearer ' + c.key }, body: fd
+          }).then(function (r) {
+            if (!r.ok) return r.text().then(function (t) { throw new Error('HTTP ' + r.status + ' ' + String(t).slice(0, 80)); });
+            return r.json();
+          }).then(function (j) {
+            var t = j.text || (j.data && j.data.text) || '';
+            if (!t) throw new Error('识别结果为空');
+            d.querySelector('#tu-input').value = t;
+            setStatus('🌐 已转成文字，正在提问…');
+            setTimeout(function () { send(); }, 350);
+          }).catch(function (e) {
+            setStatus('🌐 在线听写失败：' + ((e && e.message) || e) + '，可直接打字');
+            tuToast('在线听写失败，检查接口是否支持 /audio/transcriptions 与 CORS');
+          });
+        };
+        onlineRec.start();
+        onlineOn = true;
+        mic2.classList.add('on'); mic2.textContent = '⏹';
+        setStatus('🌐 正在录音… 再点一下结束并识别（最长 15 秒）');
+        setTimeout(function () {
+          if (onlineOn && onlineRec && onlineRec.state === 'recording') { try { onlineRec.stop(); } catch (e) {} }
+        }, 15000);
+      }).catch(function (e) {
+        tuToast('拿不到麦克风权限：' + ((e && e.name) || 'denied'));
+        setStatus('⚠️ 麦克风权限未开启：点地址栏锁形图标允许后重试');
+      });
+    });
     d.querySelector('#tu-chips').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-q]');
       if (b && !state.busy) ask(b.getAttribute('data-q'));
@@ -349,7 +599,8 @@
   async function ask(question, autoExplain) {
     if (state.busy) return;
     state.busy = true;
-    stopSpeech(); state.paused = false;
+    speechFailCount = 0;
+    stopSpeech(); state.paused = false; unlockSpeech();
     var pauseBtn = document.getElementById('tu-pause'); if (pauseBtn) pauseBtn.textContent = '⏸ 暂停朗读';
     setStatus('正在流式生成并逐句朗读…');
     /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
@@ -385,7 +636,9 @@
         state.messages.push({ role: 'assistant', content: full });
         trimHistory();
       }
-      setStatus('讲完啦～ 可以继续追问，或点「🔁 重听本次」');
+      setStatus(speechFailCount
+        ? '⚠️ 讲解已生成，但语音没播放：点「🔈 试听」检查浏览器语音包 / 自动播放设置'
+        : '讲完啦～ 可以继续追问，或点「🔁 重听本次」');
     } catch (e) {
       if (state.messages[userIdx] && state.messages[userIdx].role === 'user') state.messages.splice(userIdx, 1);
       finishMsg(el);
@@ -401,6 +654,7 @@
   var Tutor = {
     open: function () {
       ensureUI();
+      unlockSpeech();
       document.getElementById('tutor-drawer').classList.add('show');
       if (!state.ctx) {
         renderCtx(null);

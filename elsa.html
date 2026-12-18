@@ -193,17 +193,17 @@
 <script src="js/data-listen-timing.js"></script>
 <script src="js/data-listen-sentzh.js"></script>
 <script src="js/data.js"></script>
-<script src="js/app.js?v=46"></script>
+<script src="js/app.js?v=47"></script>
 <script src="js/modules/shadowing.js?v=46"></script>
 <script src="js/modules/ui-refresh.js?v=44"></script>
-<script src="js/modules/tutor.js?v=46"></script>
+<script src="js/modules/tutor.js?v=47"></script>
 <script src="js/modules/parent-board.js?v=44"></script>
 <script src="js/modules/ui-motion.js?v=44"></script>
 <script>
 /* 版本自检：发现构建版本变化时清掉旧 Service Worker 缓存并强制刷新一次，
    避免浏览器一直命中旧缓存而看到老界面（离线能力不受影响，新 SW 会自动重装） */
 (function () {
-  var ELSA_BUILD = 'v46';
+  var ELSA_BUILD = 'v47';
   try {
     var prev = localStorage.getItem('elsa_build_tag');
     if (prev && prev !== ELSA_BUILD && !sessionStorage.getItem('elsa_reloaded')) {
@@ -226,7 +226,7 @@
 })();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js?v=46').catch(function () {});
+    navigator.serviceWorker.register('./sw.js?v=47').catch(function () {});
   });
 }
 </script>
