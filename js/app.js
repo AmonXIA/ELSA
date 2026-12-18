@@ -384,6 +384,10 @@
       + '<label class="ai-field">接口地址<input id="ai-url" type="text" placeholder="https://api.openai.com/v1/chat/completions"></label>'
       + '<label class="ai-field">模型名称<input id="ai-model" type="text" placeholder="gpt-4o-mini"></label>'
       + '<label class="ai-field">API Key<input id="ai-key" type="password" placeholder="sk-..."></label>'
+      + '<p class="intro" style="margin-top:12px;">小狐狸语音（可选）：本机没装中文语音包时，用同一个服务的 <b>/audio/speech</b> 朗读讲解；点 🌐 在线听写时用 <b>/audio/transcriptions</b> 转文字。不同服务商模型名不同，按需填写。</p>'
+      + '<label class="ai-field">语音模型<input id="ai-tts-model" type="text" placeholder="gpt-4o-mini-tts"></label>'
+      + '<label class="ai-field">音色<input id="ai-tts-voice" type="text" placeholder="nova"></label>'
+      + '<label class="ai-field">听写模型<input id="ai-stt-model" type="text" placeholder="whisper-1"></label>'
       + '<p class="intro" style="margin-top:14px;">云同步（Supabase，可选）：填上后每次数据变化会自动存到你的表里，换浏览器或重新发布都不丢。</p>'
       + '<label class="ai-field">Supabase 项目地址<input id="sb-url" type="text" placeholder="https://xxxx.supabase.co"></label>'
       + '<label class="ai-field">anon key<input id="sb-key" type="password" placeholder="eyJhbGciOi..."></label>'
@@ -413,7 +417,10 @@
       saveAiCfg({
         url: m.querySelector('#ai-url').value.trim(),
         model: m.querySelector('#ai-model').value.trim(),
-        key: m.querySelector('#ai-key').value.trim()
+        key: m.querySelector('#ai-key').value.trim(),
+        ttsModel: (m.querySelector('#ai-tts-model') || {}).value || '',
+        ttsVoice: (m.querySelector('#ai-tts-voice') || {}).value || '',
+        sttModel: (m.querySelector('#ai-stt-model') || {}).value || ''
       });
       m.classList.remove('show');
       toast('已保存，之后点「让 AI 读草稿」就能批改了');
@@ -440,6 +447,9 @@
     m.querySelector('#ai-url').value = c.url || '';
     m.querySelector('#ai-model').value = c.model || '';
     m.querySelector('#ai-key').value = c.key || '';
+    m.querySelector('#ai-tts-model').value = c.ttsModel || '';
+    m.querySelector('#ai-tts-voice').value = c.ttsVoice || '';
+    m.querySelector('#ai-stt-model').value = c.sttModel || '';
     m.classList.add('show');
   }
   function cardAnswer(card) {
@@ -4611,7 +4621,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v47 语音不出声与麦克风不可用修复(在线TTS/STT兜底)'
+  var BUILD_TAG = '2026-12-18 v48 在线语音/听写模型可在AI设置里配置'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====
