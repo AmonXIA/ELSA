@@ -63,9 +63,25 @@
   }
   function pickZhVoice() {
     var vs = voices();
+    /* ⚙️ 里明确挑了本机音色就先用它；否则旧逻辑会永远取第一个中文音色（婷婷） */
+    var want = String((cfg().ttsBrowserVoice) || '').trim();
+    if (want) {
+      var hit = vs.filter(function (v) {
+        return v.voiceURI === want || v.name === want || (v.name || '').indexOf(want) >= 0 || (v.voiceURI || '').indexOf(want) >= 0;
+      })[0];
+      if (hit) return hit;
+    }
     return vs.filter(function (v) { return /^zh/i.test(v.lang || ''); })[0]
-      || vs.filter(function (v) { return /Chinese|中文|普通话|Huihui|Yaoyao|Kangkang|Xiaoxiao|Yunxi/i.test(v.name || ''); })[0]
+      || vs.filter(function (v) { return /Chinese|中文|普通话|Huihui|Yaoyao|Kangkang|Xiaoxiao|Yunxi|Ting/i.test(v.name || ''); })[0]
       || null;
+  }
+  /* 朗读音色来源：online=配置优先、browser=只用本机、auto=本机中文音色优先。
+     没显式设置时，只要配过语音服务就默认在线优先，避免本机装了婷婷就永远忽略音色方案。 */
+  function voicePref() {
+    var c = cfg();
+    var p = String(c.ttsPrefer || '').trim();
+    if (p === 'online' || p === 'browser') return p;
+    return (c.ttsVoice || c.ttsUrl || c.ttsKey || c.ttsModel || c.ttsInstructions) ? 'online' : 'auto';
   }
   /* Edge 的在线神经中文音色（晓晓 XiaoxiaoNeural / 晓伊 / 云希）经常在页面
      加载后才由 voiceschanged 补齐，这里等它出现，能直接用上免费、接近真人的中文音色 */
@@ -73,9 +89,9 @@
     if ('speechSynthesis' in window && window.speechSynthesis.addEventListener) {
       window.speechSynthesis.addEventListener('voiceschanged', function () {
         var zh = pickZhVoice();
-        if (zh && state.ttsMode !== 'online') {
+        if (zh && state.ttsMode !== 'online' && voicePref() !== 'online') {
           var s = document.getElementById('tu-status');
-          if (s) s.textContent = '🔊 已检测到中文音色：' + (zh.name || zh.lang) + '（免费、接近真人）';
+          if (s) s.textContent = '🔊 已检测到中文音色：' + (zh.name || zh.lang) + '（⚙️ 里可换成在线音色）';
         }
       });
     }
@@ -104,6 +120,8 @@
   function stopSpeech() {
     speechGen++;
     state.queue = []; state.speaking = false; state.ttsBroken = false;
+    /* 每次重新朗读都按最新设置重新决定用在线还是本机，别把上一次的 online 状态带过来 */
+    state.ttsMode = '';
     sentBuf = ''; chunkBuf = '';
     try {
       if (state.ttsAudio) { state.ttsAudio.pause(); state.ttsAudio = null; }
@@ -128,7 +146,10 @@
       var s = document.getElementById('tu-status');
       /* 之前只放行前 2 次，在线音色失败后状态栏会一直停在旧的 no-start 提示，
          用户以为「自动切在线」没生效 —— 这里始终显示最新一次的真实原因 */
-      if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：' + failHint(err) + '，点「🔈 试听」可复测';
+      var hint = voicePref() === 'browser'
+        ? '已设「只用本机语音包」：在 ⚙️ 里换一个本机音色，或把朗读音色来源改回在线音色'
+        : failHint(err);
+      if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：' + hint + '，点「🔈 试听」可复测';
     } catch (e) {}
   }
   /* 浏览器没装中文语音包时的兜底：复用「接口设置」里同一个 OpenAI 兼容服务的
@@ -200,15 +221,22 @@
     state.speaking = true;
     var text = state.queue.shift();
     var gen = speechGen;
+    var pref = voicePref();
     /* 单独配了音色服务但没填它的 Key：明确告知，别拿聊天接口的 Key 去撞 401 */
-    if (!state.ttsMode && !pickZhVoice() && ttsKeyMissing()) {
+    if (!state.ttsMode && pref !== 'browser' && !pickZhVoice() && ttsKeyMissing()) {
       setStatus('⚠️ 已选「' + ttsCfg().model + '」音色，但还没填语音服务 Key：请在 ⚙️ 接口设置里填该服务自己的 Key');
       state.ttsBroken = true; state.queue = []; state.speaking = false;
       return;
     }
+    /* 显式选了「在线音色优先」且配好了语音服务：直接走在线音色，
+       即使本机有中文音色（婷婷）也不能顶掉用户在 ⚙️ 里选的音色方案 */
+    if (!state.ttsMode && pref === 'online' && ttsAvailable()) {
+      state.ttsMode = 'online';
+      setStatus('🔊 正在用「' + ttsCfg().voice + '」在线音色朗读…（⚙️ 接口设置里可换音色）');
+    }
     /* 本机没有中文音色时直接用在线自然音色：不再先试两次本地合成，
        否则会先静默 3.6 秒并甩出一句误导性的 no-start 报错 */
-    if (!state.ttsMode && !pickZhVoice() && ttsAvailable()) {
+    if (!state.ttsMode && pref !== 'browser' && !pickZhVoice() && ttsAvailable()) {
       state.ttsMode = 'online';
       setStatus('🔊 正在用在线中文音色朗读…（⚙️ 接口设置里可换音色）');
     }
@@ -253,7 +281,7 @@
          绝不能让 state.speaking 卡在 true 导致后续再也不发声 */
       if (attempt < 1 && state.voiceOn && !state.paused) {
         state.queue.unshift(text);
-      } else if (ttsAvailable()) {
+      } else if (pref !== 'browser' && ttsAvailable()) {
         state.ttsMode = 'online';
         state.queue.unshift(text);
         setStatus('🔊 本机语音不可用，已切换在线音色朗读（/audio/speech）');
@@ -370,22 +398,25 @@
     d.querySelector('#tu-test').addEventListener('click', function () {
       var ok = unlockSpeech();
       var zh = pickZhVoice(), any = pickAnyVoice();
-      if (!ok) { tuToast('这个浏览器不支持网页语音'); return; }
+      var pref = voicePref();
+      /* 在线音色不需要浏览器语音包，别被「不支持网页语音」挡住 */
+      if (!ok && !(pref !== 'browser' && ttsAvailable())) { tuToast('这个浏览器不支持网页语音'); return; }
       stopSpeech(); state.paused = false;
       var t = d.querySelector('#tu-pause'); if (t) t.textContent = '⏸ 暂停朗读';
-      setStatus(zh ? '🔈 正在试听：' + (zh.name || '中文音色')
-        : (ttsAvailable() ? '🔈 正在试听在线音色（本机无中文语音包）' : '🔈 正在试听（系统默认音色）'));
-      if (!zh && ttsAvailable()) {
+      /* 明确选了在线音色（或配过语音服务）就试听在线音色，
+         即使本机装了中文音色（婷婷）也不能顶掉 ⚙️ 里选的音色方案 */
+      if (pref !== 'browser' && ttsAvailable() && (pref === 'online' || !zh)) {
         var tc = ttsCfg();
         state.ttsMode = 'online';
         setStatus('🔈 正在试听「' + tc.voice + '」（' + ttsUrl(tc.url) + '）');
-        onlineSpeak('你好，我是小狐狸老师。这一步我们先看清题目要问什么，再一步一步来。', function (ok, err) {
-          setStatus(ok ? '✅ 这个音色正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：' + failHint(err));
-          if (!ok) { state.ttsMode = ''; state.ttsBroken = false; }
+        onlineSpeak('你好，我是小狐狸老师。这一步我们先看清题目要问什么，再一步一步来。', function (good, err) {
+          setStatus(good ? '✅ 这个音色正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：' + failHint(err));
+          if (!good) { state.ttsMode = ''; state.ttsBroken = false; }
         });
         return;
       }
       state.queue.push('你好，我是小狐狸老师，现在给你讲这道题。');
+      setStatus('🔈 正在试听本机音色：' + (zh ? (zh.name || zh.lang) : (any ? (any.name || any.lang) : '系统默认')));
       speakNext();
       if (!zh && !any && !ttsAvailable()) setStatus('⚠️ 本机没有任何语音包且未配置接口：请在系统里安装中文语音包，或在 ⚙️ 接口设置里填支持 /audio/speech 的服务');
     });

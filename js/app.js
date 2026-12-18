@@ -425,6 +425,19 @@
     'openai': { ttsUrl: '', ttsKey: '', ttsModel: 'gpt-4o-mini-tts', ttsVoice: 'coral', ttsInstructions: '用自然、温柔、稍慢的普通话朗读，像真人老师耐心讲题，语调有起伏，不要机械平铺。', ttsSpeed: '0.95' }
   };
   const VOICE_FIELDS = { ttsUrl: 'ai-tts-url', ttsKey: 'ai-tts-key', ttsModel: 'ai-tts-model', ttsVoice: 'ai-tts-voice', ttsInstructions: 'ai-tts-instructions', ttsSpeed: 'ai-tts-speed' };
+  function hasVoiceCfg(c) { return !!(c && (c.ttsVoice || c.ttsUrl || c.ttsKey || c.ttsModel || c.ttsInstructions)); }
+  /* 把浏览器已安装的语音包列进设置，用户可以明确挑一个，而不是永远被第一个中文音色（婷婷）顶掉 */
+  function fillBrowserVoices(m) {
+    const sel = m.querySelector('#ai-tts-browser-voice');
+    if (!sel) return;
+    const keep = sel.value;
+    let vs = [];
+    try { vs = window.speechSynthesis.getVoices() || []; } catch (e) {}
+    sel.innerHTML = '<option value="">— 默认（第一个中文音色）—</option>' + vs.map(function (v) {
+      return '<option value="' + escapeHtml(v.voiceURI || v.name) + '">' + escapeHtml(v.name) + ' · ' + escapeHtml(v.lang) + '</option>';
+    }).join('');
+    sel.value = keep;
+  }
   function ensureAiModal() {
     let m = document.getElementById('ai-modal');
     if (m) return m;
@@ -451,6 +464,13 @@
       + '<option value="edge-yunxi">微软云希 YunxiNeural（自然男声，需自建代理）</option>'
       + '<option value="openai">OpenAI gpt-4o-mini-tts · coral（英文音色，中文一般）</option>'
       + '</select></label>'
+      + '<p class="intro" style="margin-top:8px;line-height:1.8;color:#a05a00;">⚠️ 如果你电脑里装了中文语音包（比如「婷婷」），旧版会<b>永远用它</b>、忽略上面选的音色方案。用下面「朗读音色来源」明确指定用在线音色还是本机音色。</p>'
+      + '<label class="ai-field">🔈 朗读音色来源<select id="ai-tts-prefer">'
+      + '<option value="online">在线音色优先（用上面选的方案 / 下面填的语音服务，推荐）</option>'
+      + '<option value="browser">只用本机语音包（可在下面挑具体音色）</option>'
+      + '<option value="auto">自动：本机有中文音色就用本机，没有才用在线</option>'
+      + '</select></label>'
+      + '<label class="ai-field">本机音色（仅「只用本机语音包」时生效）<select id="ai-tts-browser-voice"><option value="">— 默认（第一个中文音色）—</option></select></label>'
       + '<label class="ai-field">语音服务地址<input id="ai-tts-url" type="text" placeholder="留空则复用上面的接口地址，如 https://api.siliconflow.cn/v1"></label>'
       + '<label class="ai-field">语音服务 Key<input id="ai-tts-key" type="password" placeholder="留空则复用上面的 API Key；硅基流动填自己的 sk-..."></label>'
       + '<label class="ai-field">语音模型<input id="ai-tts-model" type="text" placeholder="gpt-4o-mini-tts"></label>'
@@ -467,6 +487,12 @@
       + '<div id="ai-test-out" class="ai-result" style="display:none;"></div>'
       + '</div></div>';
     document.body.appendChild(m);
+    fillBrowserVoices(m);
+    try {
+      if (window.speechSynthesis && window.speechSynthesis.addEventListener) {
+        window.speechSynthesis.addEventListener('voiceschanged', function () { fillBrowserVoices(m); });
+      }
+    } catch (e) {}
     m.querySelector('.modal-close').addEventListener('click', function () { m.classList.remove('show'); });
     m.addEventListener('click', function (e) { if (e.target === m) m.classList.remove('show'); });
     m.querySelector('#ai-voice-preset').addEventListener('change', function () {
@@ -476,6 +502,8 @@
         const el = m.querySelector('#' + VOICE_FIELDS[k]);
         if (el) el.value = p[k] || '';
       });
+      /* 选了方案就必须走在线音色，否则本机中文音色（婷婷）会把它顶掉 */
+      m.querySelector('#ai-tts-prefer').value = 'online';
       toast(this.value.indexOf('sf-') === 0
         ? '已填好硅基流动参数，请再填「语音服务 Key」（cloud.siliconflow.cn/account/ak），然后点保存'
         : '已填入「' + this.options[this.selectedIndex].text + '」，记得点保存');
@@ -506,6 +534,8 @@
         ttsVoice: (m.querySelector('#ai-tts-voice') || {}).value || '',
         ttsInstructions: (m.querySelector('#ai-tts-instructions') || {}).value || '',
         ttsSpeed: (m.querySelector('#ai-tts-speed') || {}).value || '',
+        ttsPrefer: (m.querySelector('#ai-tts-prefer') || {}).value || '',
+        ttsBrowserVoice: (m.querySelector('#ai-tts-browser-voice') || {}).value || '',
         sttModel: (m.querySelector('#ai-stt-model') || {}).value || ''
       });
       m.classList.remove('show');
@@ -541,6 +571,9 @@
     m.querySelector('#ai-tts-instructions').value = c.ttsInstructions || '';
     m.querySelector('#ai-tts-speed').value = c.ttsSpeed || '';
     m.querySelector('#ai-voice-preset').value = '';
+    m.querySelector('#ai-tts-prefer').value = c.ttsPrefer || (hasVoiceCfg(c) ? 'online' : 'auto');
+    fillBrowserVoices(m);
+    m.querySelector('#ai-tts-browser-voice').value = c.ttsBrowserVoice || '';
     m.classList.add('show');
   }
   function cardAnswer(card) {
@@ -4648,7 +4681,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v52 闯关错题自动进错题本 · API 配置按设备共享不再丢'
+  var BUILD_TAG = '2026-12-18 v53 音色来源可选·在线音色方案不再被本机婷婷顶掉'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====
