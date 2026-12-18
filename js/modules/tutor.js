@@ -318,7 +318,10 @@
     return full.trim();
   }
 
-  var SYS_TUTOR = '你是「小狐狸老师」，给初中生用口语化中文讲题。要求：先一句话点明思路，再逐步说清关键步骤，最后指出最容易错的一个点；用 3~6 句短句，不要寒暄，不要 Markdown 标题，不要 LaTeX，分数写成 1/3。回答只输出讲解正文。';
+  var SYS_TUTOR = '你是「小狐狸老师」，给初中生用口语化中文讲题。必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
+    '要「慢一点」就把步骤拆得更细并放慢节奏；要「简单例子」就换一个全新的生活化例子；要「同类题」就只出一道同类题且先不给答案；' +
+    '要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路。' +
+    '用 3~6 句短句，不要寒暄，不要 Markdown 标题，不要 LaTeX，分数写成 1/3；回答只输出讲解正文。';
 
   function buildContextBlock(ctx) {
     if (!ctx || !ctx.q) return '';
@@ -339,6 +342,10 @@
         (ctx.answer !== undefined && ctx.answer !== '' ? '正确答案：' + tuEsc(ctx.answer) : '') +
         (ctx.student ? ' ｜ 你的答案：' + tuEsc(ctx.student) : '') + '</div>';
   }
+  /* 只丢最早的整轮问答，永远保留 index 0 的 system（题目上下文） */
+  function trimHistory() {
+    while (state.messages.length > 13) state.messages.splice(1, 2);
+  }
   async function ask(question, autoExplain) {
     if (state.busy) return;
     state.busy = true;
@@ -349,6 +356,16 @@
     var el = addMsg('ai', '');
     var pending = '';
     sentBuf = '';
+    /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
+    var userText = autoExplain
+      ? '请先一句话点明这道题的解题思路，再逐步说清关键步骤，最后指出最容易错的一个点。'
+      : String(question || '').trim();
+    if (!userText) userText = '请用一句话问我具体想问哪一科、哪一步。';
+    if (!state.messages || !state.messages.length) {
+      state.messages = [{ role: 'system', content: SYS_TUTOR + (buildContextBlock(state.ctx) ? '\n\n' + buildContextBlock(state.ctx) : '') }];
+    }
+    state.messages.push({ role: 'user', content: userText });
+    trimHistory();
     try {
       if (!autoExplain && question) addMsg('me', question);
       var full = await streamChat(state.messages, function (delta) {
@@ -359,14 +376,16 @@
       feedSpeech('', true);
       finishMsg(el);
       if (!full) {
+        state.messages.pop();
         el.setAttribute('class', 'tu-msg err');
         el.textContent = '🦊 模型没有返回内容。请点「⚙️ 接口设置」检查接口与模型（关闭思考模式，或换个支持中文的模型）。';
       } else {
         state.messages.push({ role: 'assistant', content: full });
-        if (state.messages.length > 14) state.messages.splice(1, 2);
+        trimHistory();
       }
       setStatus('讲完啦～ 可以继续追问，或点「🔁 重听本次」');
     } catch (e) {
+      state.messages.pop();
       finishMsg(el);
       el.setAttribute('class', 'tu-msg err');
       el.textContent = '🦊 ' + (e && e.message ? e.message : String(e));

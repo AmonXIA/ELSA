@@ -4610,7 +4610,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v44 去白底吉祥物+答疑按钮去重'
+  var BUILD_TAG = '2026-12-18 v45 修复追问不带上问题导致重复讲解'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====
