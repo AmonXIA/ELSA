@@ -1,6 +1,6 @@
 /* ============================================================
  * 磨耳朵 · 逐句跟读 + 每句中文意思（v35）
- * 语音锁定：只播放原版内置童声 listen/audio/NN.mp3（en-US-AnaNeural / Ana 童声，自然发音）
+ * 语音锁定：只播放项目自带的原版固定童声音频 listen/audio/NN.mp3（非 TTS 实时合成）
  *          逐句播放从 LISTEN_TIMING 对应区间截取同一段原版音频，不用系统/在线音色替代。
  * 图片保留：listen/NN.jpg 绘本封面原样显示，跟读面板同步展示。
  * 原数据不动：js/data-listen.js、js/data-listen-timing.js、listen/ 均不改写。
@@ -10,7 +10,7 @@
 
   var SHADOW_DONE_KEY = 'shadow_done_v1';
   var SHADOW_REWARD_KEY = 'shadow_reward_v1';
-  var VOICE_LABEL = '原版 Ana 童声 · en-US-AnaNeural · 自然发音';
+  var VOICE_LABEL = '原版固定童声音频 · listen/audio/NN.mp3';
 
   var shadowAudio = null;
   var shadowRecAudio = null;
@@ -35,7 +35,7 @@
   }
   function forceOriginalVoice() {
     try {
-      LISTEN_USE_FILE = true;          // 只用内置原版童声 MP3
+      LISTEN_USE_FILE = true;          // 只用项目自带的原版固定音频文件
       listenEngine = 'sys';            // 屏蔽在线 nova 等替代音色
     } catch (e) {}
   }
@@ -147,7 +147,7 @@
     audio.addEventListener('ended', finish);
     audio.addEventListener('error', function () {
       finished = true; shadowHighlight(-1);
-      toast('原版童声音频缺失：' + url + '（跟读不使用其他音色替代，请用 tools/gen_audio.py 以 en-US-AnaNeural 生成）');
+      toast('原版固定音频缺失：' + url + '（跟读不使用其他音色替代，请把对应 MP3 放回 listen/audio/）');
     });
     audio.load();
     shadowFallbackTimer = setTimeout(begin, 800);
@@ -240,7 +240,7 @@
   function shadowCompare(i) {
     shadowPlaySentence(i, function () {
       playShadowRec(i, function () {
-        toast('刚才先听的是原版 Ana 童声，再听的是你的跟读');
+        toast('刚才先听的是原版固定童声音频，再听的是你的跟读');
       });
     }, true);
   }
@@ -273,7 +273,7 @@
     }
   }
 
-  /* 将逐句中文嵌入原阅读区，并把音频播放锁定到原版童声；封面图片原样保留 */
+  /* 将逐句中文嵌入原阅读区，并把音频播放锁定到原版固定音频；封面图片原样保留 */
   function enhanceArticle(n) {
     var box = document.getElementById('listen-body');
     var a = LISTEN_ARTICLES.filter(function (x) { return x.n === n; })[0];
@@ -320,8 +320,8 @@
             ' / ' + shadowSents.length + ' 句</div>' +
         '</div>' +
       '</div>' +
-      '<div class="sh-hint">点「▶ 听原声」听原版童声单句，点「🎤 我跟读」录音，再点「🔁 回放对比」；播放始终取自内置 ' +
-      'listen/audio/' + pad(a.n) + '.mp3，不会换成机器音色。</div>' +
+      '<div class="sh-hint">点「▶ 听原声」听原版固定音频单句，点「🎤 我跟读」录音，再点「🔁 回放对比」；播放始终取自项目自带 ' +
+      'listen/audio/' + pad(a.n) + '.mp3，不会用系统或在线语音合成替代。</div>' +
       '<div class="sh-list">' + shadowSents.map(function (s, i) {
         var key = 'a' + a.n + ':' + i;
         var done = !!doneMap[key];

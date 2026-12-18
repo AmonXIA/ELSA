@@ -1,5 +1,5 @@
 // 从 js/data-listen.js + js/data-listen-sentzh.js 导出音频生成所需数据 -> tools/listen_articles.json
-// 原版 100 篇音频已存在，gen_audio.py 会跳过；新增 101+ 篇沿用同一 Ana 童声流水线。
+// 原版 100 篇是现成的固定音频文件；导出数据供核对与后续新增绘本使用。
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');

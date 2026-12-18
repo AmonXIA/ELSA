@@ -1,15 +1,25 @@
 /* Elsa数学小练 · Service Worker（离线缓存） */
-const CACHE = 'elsa-math-v35';
+const CACHE = 'elsa-math-v43';
 const ASSETS = [
   './elsa.html',
   './css/app.css',
   './css/shadowing.css',
+  './css/ui-refresh.css',
+  './css/tutor.css',
+  './css/parent-board.css',
   './js/data-listen.js',
   './js/data-listen-timing.js',
   './js/data-listen-sentzh.js',
   './js/data.js',
   './js/app.js',
   './js/modules/shadowing.js',
+  './js/modules/ui-refresh.js',
+  './js/modules/tutor.js',
+  './js/modules/parent-board.js',
+  './js/modules/ui-motion.js',
+  './assets/elsa-bunny.png',
+  './assets/shawn-bear.png',
+  './assets/fox-teacher.png',
   './assets/100-math-practice-30.xlsx',
   './manifest.webmanifest',
   './icon-192.png',
@@ -64,14 +74,16 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // 其他静态资源：缓存优先
+  // 其他静态资源：网络优先 —— 在线永远拿最新，离线才回退缓存
+  // （旧版用 ignoreSearch:true 的缓存优先，会让新版本命中旧缓存而一直显示老界面）
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(function (hit) {
-      if (hit) return hit;
-      return fetch(req).then(function (res) {
-        const copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
-        return res;
+    fetch(req).then(function (res) {
+      const copy = res.clone();
+      caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+      return res;
+    }).catch(function () {
+      return caches.match(req).then(function (hit) {
+        return hit || caches.match(req, { ignoreSearch: true });
       });
     })
   );

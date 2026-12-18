@@ -866,7 +866,7 @@
     if (list) list.innerHTML = goals.map(g => '<li class="' + (g.done ? 'done' : '') + '"><span class="tick">' + (g.done ? '✓' : '') + '</span>' + g.label + '</li>').join('');
     setText('goal-progress', goals.filter(g => g.done).length + '/' + goals.length);
   }
-  function openPoints() { renderPoints(); document.getElementById('pts-modal').classList.add('show'); }
+  function openPoints() { try { if (window.ParentBoard) ParentBoard.open(); } catch (e) {} }
   function closePoints() { document.getElementById('pts-modal').classList.remove('show'); }
   function renderPoints() {
     const t = document.getElementById('pts-m-total'); if (t) t.textContent = stats.points;
@@ -4608,7 +4608,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v35 逐句中译+原版童声跟读'
+  var BUILD_TAG = '2026-12-18 v43 网络优先缓存+版本自检+逐题闯关统一设计'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

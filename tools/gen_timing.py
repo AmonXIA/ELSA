@@ -1,13 +1,15 @@
 """为新增绘本（101+）生成逐句时间轴 -> tools/new_timing.json。
 
-沿用与原版 100 篇完全相同的 Ana 童声 en-US-AnaNeural：
-根据 edge-tts WordBoundary 的词级 offset/duration 汇总出每句 [start, end]（秒），
-输出格式与 js/data-listen-timing.js 的 LISTEN_TIMING 一致；原版 100 篇时间轴不改。
+原版 100 篇是现成的固定音频文件 listen/audio/NN.mp3，其时间轴已固化在
+js/data-listen-timing.js 中，本脚本不会改动。
+仅当新增绘本的音频确认由 TTS 生成时，才可用 edge-tts WordBoundary 的
+词级 offset/duration 汇总出每句 [start, end]（秒）；音色需通过环境变量
+ELSA_TTS_VOICE 指定，脚本不预设任何音色。
 """
 import asyncio, json, os, re
 import edge_tts
 
-VOICE = 'en-US-AnaNeural'
+VOICE = os.environ.get('ELSA_TTS_VOICE', '').strip()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 articles = json.load(open(os.path.join(ROOT, 'tools', 'listen_articles.json'), encoding='utf-8'))
 new_only = [a for a in articles if a['n'] > 100]
