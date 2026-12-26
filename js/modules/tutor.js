@@ -91,7 +91,7 @@
         var zh = pickZhVoice();
         if (zh && state.ttsMode !== 'online' && voicePref() !== 'online') {
           var s = document.getElementById('tu-status');
-          if (s) s.textContent = '🔊 已检测到中文音色：' + (zh.name || zh.lang) + '（⚙️ 里可换成在线音色）';
+          if (s) s.textContent = '🔊 已检测到中文音色：' + (zh.name || zh.lang) + '';
         }
       });
     }
@@ -133,10 +133,10 @@
   }
   function failHint(err) {
     var e = String(err || '');
-    if (/404|not.?found|HTTP 404/i.test(e)) return '这个服务没有 /audio/speech，在 ⚙️ 里换「硅基流动 CosyVoice2」或「微软晓晓」音色方案';
+    if (/404|not.?found|HTTP 404/i.test(e)) return '这个语音服务不能朗读，请在 ⚙️ 接口设置里检查语音服务地址';
     if (/401|403|invalid.*key|unauthor/i.test(e)) return '语音服务的 Key 不对或没权限，检查 ⚙️ 的「语音服务 Key」';
     if (/Failed to fetch|NetworkError|CORS|Load failed/i.test(e)) return '浏览器跨域被拦（CORS），该服务需允许网页直连，或改用自建音色代理';
-    if (/no-start|synthesis-failed/i.test(e)) return '本机无中文音色，请在 ⚙️ 里选一个中文音色方案（硅基流动 / 微软晓晓），或给 Windows 装中文语音包';
+    if (/no-start|synthesis-failed/i.test(e)) return '本机没有可用的中文语音，请在 ⚙️ 接口设置里检查语音服务，或给系统安装中文语音';
     if (/no-config/i.test(e)) return '还没填语音服务 Key，在 ⚙️ 里补上（硅基流动的 Key 与聊天接口的 Key 不是同一个）';
     return '检查 ⚙️ 里的语音模型 / 音色名是否与该服务匹配';
   }
@@ -147,7 +147,7 @@
       /* 之前只放行前 2 次，在线音色失败后状态栏会一直停在旧的 no-start 提示，
          用户以为「自动切在线」没生效 —— 这里始终显示最新一次的真实原因 */
       var hint = voicePref() === 'browser'
-        ? '已设「只用本机语音包」：在 ⚙️ 里换一个本机音色，或把朗读音色来源改回在线音色'
+        ? '当前使用本机语音但没能播放，请在 ⚙️ 接口设置里检查朗读设置'
         : failHint(err);
       if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：' + hint + '，点「🔈 试听」可复测';
     } catch (e) {}
@@ -232,13 +232,13 @@
        即使本机有中文音色（婷婷）也不能顶掉用户在 ⚙️ 里选的音色方案 */
     if (!state.ttsMode && pref === 'online' && ttsAvailable()) {
       state.ttsMode = 'online';
-      setStatus('🔊 正在用「' + ttsCfg().voice + '」在线音色朗读…（⚙️ 接口设置里可换音色）');
+      setStatus('🔊 正在朗读…');
     }
     /* 本机没有中文音色时直接用在线自然音色：不再先试两次本地合成，
        否则会先静默 3.6 秒并甩出一句误导性的 no-start 报错 */
     if (!state.ttsMode && pref !== 'browser' && !pickZhVoice() && ttsAvailable()) {
       state.ttsMode = 'online';
-      setStatus('🔊 正在用在线中文音色朗读…（⚙️ 接口设置里可换音色）');
+      setStatus('🔊 正在朗读…');
     }
     if (state.ttsMode === 'online') {
       onlineSpeak(text, function (ok, err) {
@@ -306,10 +306,32 @@
   /* 合并成 45 字以上的段落再合成：一句一次请求会让语调被切成一段一段，
      听起来特别「机器人」；成段合成才有真人的连贯停顿和语气。 */
   var sentBuf = '', chunkBuf = '';
+  /* 朗读前清理模型偶尔带出的 Markdown、列表符号和 LaTeX，避免读出「星号」「井号」之类的怪声 */
+  function speakable(t) {
+    return String(t || '')
+      .replace(/\u0060{3}[\s\S]*?\u0060{3}/g, ' ')
+      .replace(/\u0060([^\u0060]*)\u0060/g, '$1')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/^[ \t]*#{1,6}[ \t]*/gm, '')
+      .replace(/^[ \t]*(?:[-*+•]|\d+[.、)）])[ \t]+/gm, '')
+      .replace(/[*#>|]/g, '')
+      .replace(/\$+/g, '')
+      .replace(/\\(?:times|cdot)/g, '乘')
+      .replace(/\\div/g, '除以')
+      .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '$2分之$1')
+      .replace(/\\[a-zA-Z]+/g, ' ')
+      .replace(/[→⇒➡]/g, '，然后')
+      .replace(/×/g, '乘')
+      .replace(/÷/g, '除以')
+      .replace(/[ \t]{2,}/g, ' ');
+  }
   function pushChunk() {
-    if (!chunkBuf.trim()) return;
-    state.queue.push(chunkBuf.trim());
+    var say = speakable(chunkBuf).trim();
     chunkBuf = '';
+    if (!say) return;
+    state.queue.push(say);
     if (!state.speaking && !state.paused && !state.ttsBroken) speakNext();
   }
   function feedSpeech(delta, flush) {
@@ -597,7 +619,11 @@
   function finishMsg(el) {
     var c = el.querySelector('.tu-caret'); if (c) c.remove();
     var body = el.querySelector('.tu-body');
-    if (body) el.setAttribute('data-raw', body.textContent);
+    if (body) {
+      var clean = speakable(body.textContent).trim();
+      if (clean) body.textContent = clean;
+      el.setAttribute('data-raw', body.textContent);
+    }
   }
 
   /* ============ SSE 流式请求 ============ */
@@ -674,10 +700,26 @@
     return full.trim();
   }
 
-  var SYS_TUTOR = '你是「小狐狸老师」，给初中生用口语化中文讲题。必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
-    '要「慢一点」就把步骤拆得更细并放慢节奏；要「简单例子」就换一个全新的生活化例子；要「同类题」就只出一道同类题且先不给答案；' +
-    '要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路。' +
-    '用 3~6 句短句，不要寒暄，不要 Markdown 标题，不要 LaTeX，分数写成 1/3；回答只输出讲解正文。';
+  /* 当前孩子：Elsa 小学、Shawn 初中。切换孩子会刷新页面，所以加载时判断一次即可。 */
+  function tutorProfile() {
+    try {
+      var q = (location.search.match(/[?&]p=(elsa|shawn)\b/) || [])[1];
+      return q || localStorage.getItem('elsa_profile_v1') || 'elsa';
+    } catch (e) { return 'elsa'; }
+  }
+  var TUTOR_IS_SHAWN = tutorProfile() === 'shawn';
+  var SYS_TUTOR = '你是「小狐狸老师」，正在用语音给' +
+    (TUTOR_IS_SHAWN ? '初中生' : '小学生') +
+    '讲题，你说的每句话都会被朗读出来。请像身边的老师当面聊天一样，用自然、简短的口语中文回答。' +
+    '规则：一次只讲一个意思，一般 2 到 4 句，每句尽量不超过 25 个字；先直接回答孩子问的那一点，需要时再补一句关键原因；' +
+    '讲完可以轻轻问一句「听懂了吗」或「要不要再举个例子」，但不要每次都问。' +
+    '必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
+    '要「慢一点」就把当前这一步拆成更小的两三个小步骤；要「简单例子」就换一个全新的生活化例子；' +
+    '要「同类题」就只出一道同类题且先不给答案；要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路。' +
+    (TUTOR_IS_SHAWN ? '用初中生能听懂的说法，可以用准确的数学术语，但要顺口。' : '用小学生能听懂的简单词，句子要短，语气亲切。') +
+    '因为要朗读：不要寒暄，不要 Markdown，不要标题、列表、编号、星号、井号、括号注释，不要 LaTeX，' +
+    '不要用箭头、等号这类符号串，算式用汉字说出来，比如「3 乘 4 等于 12」，分数说成「三分之一」或写成 1/3；' +
+    '回答只输出要说的话。';
 
   function buildContextBlock(ctx) {
     if (!ctx || !ctx.q) return '';
@@ -711,7 +753,7 @@
     setStatus('正在流式生成并逐句朗读…');
     /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
     var userText = autoExplain
-      ? '请先一句话点明这道题的解题思路，再逐步说清关键步骤，最后指出最容易错的一个点。'
+      ? '请用两三句口语先说这道题的思路，再说最关键的一步，最后轻轻问我哪里还不明白。'
       : String(question || '').trim();
     if (!userText) userText = '请用一句话问我具体想问哪一科、哪一步。';
     if (!state.messages || !state.messages.length) {
@@ -772,7 +814,7 @@
         var box = document.getElementById('tu-msgs');
         if (!box.children.length) {
           addMsg('sys', '点开错题、或在 45 分钟闯关里答错，小狐狸会自动流式语音讲题。也可以直接在这里输入问题追问～');
-          state.messages = [{ role: 'system', content: SYS_TUTOR + '\n若没有具体题目，就先做自我介绍并问孩子想问哪一科。' }];
+          state.messages = [{ role: 'system', content: SYS_TUTOR + '\n若没有具体题目，就用一两句话打招呼，问问孩子想问哪道题。' }];
         }
       }
       var inp = document.getElementById('tu-input');
