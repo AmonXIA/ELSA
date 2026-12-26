@@ -1,5 +1,5 @@
 /* ==========================================================
-   v66 · 考试成绩 / 试卷错题 / 趋势分析（界面去掉风格不统一的彩色小图标）
+   v67 · 考试成绩 / 试卷错题 / 趋势分析（试卷照片可交给小狐狸流式语音讲解）
    - 趋势图的分数点可点击下钻：本次考试信息 + 关联的单元试卷 / 照片 / 错题
    - 「成绩提交」与「试卷提交」合并成一个功能：一次填完成绩 + 试卷照片 + 错题自动关联
    - 只填得分 → 仅记成绩；只传照片/录错题 → 仅存试卷；两者都有 → 一次生成并关联
@@ -19,7 +19,7 @@
 
   function profileId() { try { return (typeof PROFILE_ID !== 'undefined') ? PROFILE_ID : 'elsa'; } catch (e) { return 'elsa'; } }
   /* 与首页向日葵中心一致的蜡笔彩绘卡通形象 */
-  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=66'; }
+  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=67'; }
   function key() { return KEY + '::' + profileId(); }
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)
@@ -410,18 +410,30 @@
         (w.answer ? ' · 正解 ' + esc(w.answer) : '') + '</span></div>';
     }).join('') : '<div class="et-empty">这份试卷还没有录入错题</div>';
     var back = p.examId ? '<button type="button" class="et-btn ghost" data-lb-exam="' + esc(p.examId) + '" style="float:right;margin-right:8px">← 返回考试详情</button>' : '';
+    var tutorBtn = (p.images || []).length
+      ? '<div class="et-actions"><button type="button" class="et-btn ghost" data-lb-tutor="' + esc(p.id) + '">让小狐狸讲这张试卷</button><span class="et-hint" style="align-self:center">看图流式语音讲解，可继续追问</span></div>'
+      : '';
     document.getElementById('et-lightbox-inner').innerHTML =
       '<h3>' + esc(p.name) + back + ' <button type="button" class="et-close" data-lb="close" style="float:right">✕ 关闭</button></h3>' +
       '<div class="et-sub" style="margin-bottom:10px">' + esc(p.date) + ' · ' + esc(p.subject) +
       ' · ' + (p.images || []).length + ' 页 · ' + (p.wrongs || []).length + ' 道错题' + (p.note ? ' · ' + esc(p.note) : '') + '</div>' +
-      imgs + '<h3 style="margin-top:14px">本卷错题</h3><div class="et-list">' + ws + '</div>';
+      tutorBtn + imgs + '<h3 style="margin-top:14px">本卷错题</h3><div class="et-list">' + ws + '</div>';
     document.getElementById('et-lightbox').classList.add('show');
   }
   function onLightboxClick(e) {
-    var t = e.target.closest ? e.target.closest('[data-lb],[data-lb-paper],[data-lb-exam]') : null;
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-lb-paper],[data-lb-exam],[data-lb-tutor]') : null;
     if (!t) return;
     if (t.getAttribute('data-lb') === 'close') { document.getElementById('et-lightbox').classList.remove('show'); return; }
     if (t.hasAttribute('data-lb-paper')) { showPaper(t.getAttribute('data-lb-paper')); return; }
+    if (t.hasAttribute('data-lb-tutor')) {
+      var pp = state.papers.filter(function (x) { return x.id === t.getAttribute('data-lb-tutor'); })[0];
+      if (pp && (pp.images || []).length && window.Tutor && window.Tutor.openWithPhoto) {
+        document.getElementById('et-lightbox').classList.remove('show');
+        close();
+        window.Tutor.openWithPhoto(pp.images[0], '这张试卷里我容易错的题，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。');
+      } else if (typeof toast === 'function') toast('小狐狸答疑还没加载好，刷新一下再试');
+      return;
+    }
     if (t.hasAttribute('data-lb-exam')) showExam(t.getAttribute('data-lb-exam'));
   }
   function open(tabName) {

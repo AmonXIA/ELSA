@@ -122,6 +122,28 @@
 }
 .tu-inputbar .tu-mic:hover { box-shadow: 0 6px 0 #b9dff5; }
 .tu-inputbar .tu-mic.on { background: var(--tu-red-soft); border-color: var(--tu-red); color: var(--tu-red); box-shadow: 0 4px 0 #f6c4c4; animation: uxPulse 1.2s ease-in-out infinite; }
+/* 拍题：照片条 + 输入栏「拍题」按钮 + 提问气泡里的题目缩略图 */
+.tu-photo-bar {
+  display: none; gap: 10px; align-items: center; flex-wrap: wrap;
+  margin: 10px 14px 0; padding: 8px 10px; border-radius: 14px;
+  background: #fff8e1; border: 2px solid #ffe49b; color: #8a6414;
+  font-size: 12px; font-weight: 800; line-height: 1.5;
+}
+.tu-photo-bar img { width: 54px; height: 54px; object-fit: cover; border-radius: 10px; border: 2px solid #fff; box-shadow: 0 2px 0 #e8c96a; }
+.tu-photo-bar span { flex: 1; min-width: 130px; }
+.tu-photo-bar button {
+  flex: none; border: 2px solid #e8c96a; background: #fff; color: #8a6414;
+  border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
+}
+.tu-photo-bar button:active { transform: translateY(2px); }
+.tu-inputbar .tu-cam {
+  flex: none; padding: 0 12px; font-size: 13px; white-space: nowrap;
+  background: var(--tu-blue-soft); color: var(--tu-blue-dark);
+  border: 2px solid var(--tu-blue); box-shadow: 0 4px 0 #b9dff5;
+}
+.tu-inputbar .tu-cam:hover { box-shadow: 0 6px 0 #b9dff5; }
+.tu-inputbar .tu-cam.on { background: var(--tu-green-soft); border-color: var(--tu-green); color: var(--tu-green-dark); box-shadow: 0 4px 0 var(--tu-green); }
+.tu-me-photo { display: block; max-width: 190px; max-height: 150px; object-fit: cover; margin-top: 8px; border-radius: 10px; border: 2px solid rgba(255,255,255,.75); }
 
 /* ------ 45 分钟逐题闯关 ------ */
 #tutor-focus {

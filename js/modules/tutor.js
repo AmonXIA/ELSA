@@ -4,12 +4,12 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=66';
+  var FACE = './assets/fox-teacher.png?v=67';
   var FOCUS_SEC = 45 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
     ttsMode: '', ttsBroken: false, ttsAudio: null,
-    messages: [], ctx: null, busy: false, abort: null,
+    messages: [], ctx: null, busy: false, abort: null, photo: null,
     focus: null, timer: null
   };
 
@@ -349,6 +349,7 @@
           '<button type="button" class="tu-head-btn" id="tu-close">✕</button>' +
         '</div>' +
         '<div class="tu-ctx" id="tu-ctx" style="display:none"></div>' +
+        '<div class="tu-photo-bar" id="tu-photo-bar" style="display:none"></div>' +
         '<div class="tu-msgs" id="tu-msgs"></div>' +
         '<div class="tu-voicebar">' +
           '<button type="button" id="tu-pause">⏸ 暂停朗读</button>' +
@@ -366,7 +367,9 @@
         '<div class="tu-inputbar">' +
           '<button type="button" class="tu-mic" id="tu-mic" title="点一下说话，自动转成文字">🎤</button>' +
           '<button type="button" class="tu-mic" id="tu-mic-online" title="在线听写：录音后用接口设置里的 /audio/transcriptions 识别（浏览器语音不可用时的备用）">🌐</button>' +
-          '<input id="tu-input" type="text" placeholder="点 🎤 说话，或打字追问…" autocomplete="off">' +
+          '<button type="button" class="tu-cam" id="tu-photo" title="拍题：拍下或选择一张题目照片，小狐狸看图后流式语音讲解">拍题</button>' +
+          '<input type="file" id="tu-photo-file" accept="image/*" style="display:none">' +
+          '<input id="tu-input" type="text" placeholder="打字追问，或点「拍题」上传题目…" autocomplete="off">' +
           '<button type="button" id="tu-send">发送 ➤</button>' +
         '</div>' +
       '</div>';
@@ -426,6 +429,34 @@
       try { if (typeof window.openAiSettings === 'function') window.openAiSettings(); }
       catch (e) { tuToast('请在 ⚙️ 里填写接口地址与 API Key'); }
     });
+    /* ===== 拍题：拍照 / 选一张题目照片 → 视觉模型读题 → SSE 流式讲解 + 逐句朗读 ===== */
+    var photoFile = d.querySelector('#tu-photo-file');
+    d.querySelector('#tu-photo').addEventListener('click', function () {
+      if (state.busy) { tuToast('正在讲题，等这一轮结束再拍'); return; }
+      photoFile.value = '';
+      photoFile.click();
+    });
+    photoFile.addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f || state.busy) return;
+      setStatus('正在整理题目照片…');
+      compressPhoto(f).then(function (url) {
+        state.photo = url;
+        state.ctx = null;
+        renderCtx(null);
+        renderPhoto();
+        var box = document.getElementById('tu-msgs');
+        if (box) box.innerHTML = '';
+        state.messages = [{ role: 'system', content: SYS_TUTOR + PHOTO_SYS }];
+        addMsg('sys', '🦊 收到题目照片，开始看图流式语音讲解…');
+        setStatus('正在看图流式生成并逐句朗读…');
+        ask('这道题我不会，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。', false);
+      }).catch(function (err) {
+        setStatus('题目照片读取失败：' + ((err && err.message) || err));
+        tuToast('照片读取失败，换一张试试');
+      });
+    });
+    renderPhoto();
     function send() {
       var inp = d.querySelector('#tu-input'), t = inp.value.trim();
       if (!t || state.busy) return;
@@ -577,6 +608,48 @@
     });
   }
 
+  /* 拍题模式：本次请求会额外带一张题目照片，历史里只留文字，避免每轮都重发大图 */
+  var PHOTO_SYS = '\n用户上传了一张题目照片。请先看清照片里的题干与选项，再按「思路 → 关键步骤 → 最容易错的一个点」讲；' +
+    '后续追问都围绕这张照片上的题目，不要换题，也不要每次重复同一段讲解。只输出讲解正文。';
+  function renderPhoto() {
+    var bar = document.getElementById('tu-photo-bar');
+    if (bar) {
+      if (state.photo) {
+        bar.style.display = 'flex';
+        bar.innerHTML = '<img src="' + state.photo + '" alt="题目照片">' +
+          '<span>正在看这张题目照片 · 可以继续打字或语音追问</span>' +
+          '<button type="button" id="tu-photo-clear">移除</button>';
+        var c = bar.querySelector('#tu-photo-clear');
+        if (c) c.addEventListener('click', function () { state.photo = null; renderPhoto(); });
+      } else { bar.style.display = 'none'; bar.innerHTML = ''; }
+    }
+    var b = document.getElementById('tu-photo');
+    if (b) b.classList.toggle('on', !!state.photo);
+  }
+  function compressPhoto(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var im = new Image();
+        im.onload = function () {
+          var max = 1280, w = im.width, h = im.height;
+          var s = Math.min(1, max / Math.max(w, h));
+          var cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(w * s));
+          cv.height = Math.max(1, Math.round(h * s));
+          var g = cv.getContext('2d');
+          g.fillStyle = '#fff';
+          g.fillRect(0, 0, cv.width, cv.height);
+          g.drawImage(im, 0, 0, cv.width, cv.height);
+          resolve(cv.toDataURL('image/jpeg', 0.82));
+        };
+        im.onerror = function () { reject(new Error('照片解码失败')); };
+        im.src = fr.result;
+      };
+      fr.onerror = function () { reject(new Error('照片读取失败')); };
+      fr.readAsDataURL(file);
+    });
+  }
   function setStatus(s) { var el = document.getElementById('tu-status'); if (el) el.textContent = s; }
   function addMsg(role, text, raw) {
     var box = document.getElementById('tu-msgs');
@@ -712,7 +785,7 @@
     setStatus('正在流式生成并逐句朗读…');
     /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
     var userText = autoExplain
-      ? '请先一句话点明这道题的解题思路，再逐步说清关键步骤，最后指出最容易错的一个点。'
+      ? (String(question || '').trim() || '请先一句话点明这道题的解题思路，再逐步说清关键步骤，最后指出最容易错的一个点。')
       : String(question || '').trim();
     if (!userText) userText = '请用一句话问我具体想问哪一科、哪一步。';
     if (!state.messages || !state.messages.length) {
@@ -724,11 +797,37 @@
     if (userIdx >= state.messages.length) userIdx = state.messages.length - 1;
     try {
       /* 顺序：先显示「我的提问」，回答气泡创建在它下方，边生成边往下填 */
-      if (!autoExplain && question) addMsg('me', question);
+      if (!autoExplain && question) {
+        var meEl = addMsg('me', question);
+        if (state.photo) {
+          var thumb = document.createElement('img');
+          thumb.className = 'tu-me-photo';
+          thumb.src = state.photo;
+          thumb.alt = '题目照片';
+          meEl.appendChild(thumb);
+        }
+      }
       var el = addMsg('ai', '');
       var pending = '';
       sentBuf = ''; chunkBuf = '';
-      var full = await streamChat(state.messages, function (delta) {
+      /* 拍题模式：只有本次请求的最后一条 user 消息带图（image_url），
+         state.messages 里始终存纯文本，历史不会越滚越大；每次追问都会重新附上这张题图。 */
+      var reqMessages = state.messages;
+      if (state.photo) {
+        reqMessages = state.messages.map(function (m, i) {
+          if (i === state.messages.length - 1 && m.role === 'user') {
+            return {
+              role: 'user',
+              content: [
+                { type: 'text', text: String(m.content) + '\n【题目照片】请先看图读题，再讲思路和最易错的一个点。' },
+                { type: 'image_url', image_url: { url: state.photo } }
+              ]
+            };
+          }
+          return m;
+        });
+      }
+      var full = await streamChat(reqMessages, function (delta) {
         pending += delta;
         appendDelta(el, delta);
         feedSpeech(delta, false);
@@ -750,8 +849,10 @@
       if (state.messages[userIdx] && state.messages[userIdx].role === 'user') state.messages.splice(userIdx, 1);
       finishMsg(el);
       el.setAttribute('class', 'tu-msg err');
-      el.textContent = '🦊 ' + (e && e.message ? e.message : String(e));
       var em = (e && e.message) ? String(e.message) : String(e);
+      var visionHint = (state.photo && /image|vision|multimodal|content|400|not.?support/i.test(em))
+        ? '　👉 拍题要用支持图片的模型，请在 ⚙️ 接口设置里换成 gpt-4o-mini / qwen-vl-max / glm-4v / doubao-vision 等视觉模型。' : '';
+      el.textContent = '🦊 ' + em + visionHint;
       /* 只有「确实没配置」才提示去填接口；401/CORS/网络失败要说清真实原因，
          否则用户会误以为自己填过的 API 配置丢了。 */
       setStatus(/还没填接口|接口地址和 API Key/.test(em)
@@ -766,6 +867,7 @@
   var Tutor = {
     open: function () {
       ensureUI();
+      renderPhoto();
       unlockSpeech();
       document.getElementById('tutor-drawer').classList.add('show');
       if (!state.ctx) {
@@ -790,6 +892,22 @@
       state.messages = [{ role: 'system', content: SYS_TUTOR + (ctxBlock ? '\n\n' + ctxBlock : '') }];
       addMsg('sys', state.ctx && state.ctx.q ? '🦊 已带上题目上下文，开始流式语音讲解…' : '🦊 有问题直接问小狐狸～');
       if (autoAsk !== false && ctxBlock) ask('', true);
+    },
+    /* 外部入口：把一张已有的题目照片（base64 / data URL）交给小狐狸看图流式语音讲解 */
+    openWithPhoto: function (dataUrl, question) {
+      ensureUI();
+      if (!dataUrl) { Tutor.open(); return; }
+      if (state.busy) { try { state.abort && state.abort.abort(); } catch (e) {} }
+      state.photo = dataUrl;
+      state.ctx = null;
+      renderCtx(null);
+      renderPhoto();
+      document.getElementById('tutor-drawer').classList.add('show');
+      var box = document.getElementById('tu-msgs');
+      box.innerHTML = '';
+      state.messages = [{ role: 'system', content: SYS_TUTOR + PHOTO_SYS }];
+      addMsg('sys', '🦊 收到题目照片，开始看图流式语音讲解…');
+      ask(question || '这道题我不会，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。', false);
     },
     close: closeDrawer,
     startFocus: function (poolKey) { startFocus(poolKey); }
