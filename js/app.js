@@ -563,10 +563,18 @@
       + '<label class="ai-field">语速<input id="ai-tts-speed" type="text" placeholder="1（0.9~1.1 更自然）"></label>'
       + '<label class="ai-field">听写模型<input id="ai-stt-model" type="text" placeholder="whisper-1"></label>'
       + '<p class="intro" style="margin-top:8px;line-height:1.8;">💡 硅基流动（cloud.siliconflow.cn/account/ak 取 Key）国内直连、允许网页跨域，CosyVoice2 中文自然度最好；微软晓晓音色要先用开源 openai-edge-tts 起一个本地代理（http://localhost:5050/v1）才能被网页调用。以上全部只用于小狐狸答疑朗读，绘本跟读固定用原版童声 MP3。</p>'
-      + '<p class="intro" style="margin-top:14px;">云同步（Supabase，可选）：填上后每次数据变化会自动存到你的表里，换浏览器或重新发布都不丢。</p>'
-      + '<label class="ai-field">Supabase 项目地址<input id="sb-url" type="text" placeholder="https://xxxx.supabase.co"></label>'
-      + '<label class="ai-field">anon key<input id="sb-key" type="password" placeholder="eyJhbGciOi..."></label>'
-      + '<label class="ai-field">表名<input id="sb-table" type="text" placeholder="elsa_kv"></label>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">☁️ 云同步：用<b>同一个手机号</b>在两台设备登录后，错题本、打卡、成绩试卷、跟读进度与我的录音会自动同步，换设备不再丢。不登录也能照常本机使用。</p>'
+      + '<div id="cs-status" class="cs-status">正在检查登录状态…</div>'
+      + '<div id="cs-login" style="display:none;">'
+      + '<label class="ai-field">家长手机号<input id="cs-phone" type="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号"></label>'
+      + '<div class="cs-row"><button type="button" id="cs-send">获取验证码</button>'
+      + '<input id="cs-code" type="text" inputmode="numeric" maxlength="6" placeholder="短信验证码" style="flex:1;min-width:90px;">'
+      + '<button type="button" class="primary" id="cs-login-btn">登录并同步</button></div></div>'
+      + '<div id="cs-logged" class="cs-row" style="display:none;">'
+      + '<button type="button" id="cs-sync">立即同步</button> <button type="button" id="cs-logout">退出登录</button></div>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">💾 不想登录也可以：在旧设备导出一份完整备份（含错题、打卡、录音），在新设备导入即可搬家。</p>'
+      + '<div class="cs-row"><button type="button" id="cs-export">导出完整备份</button>'
+      + '<label class="cs-file">导入备份<input type="file" id="cs-import" accept="application/json,.json"></label></div>'
       + '<div class="modal-foot" style="border-top:none;padding:4px 0 0;"><button class="primary" id="ai-save" type="button">保存</button> <button id="ai-test" type="button">测试连接</button> <button type="button" onclick="document.getElementById(\'ai-modal\').classList.remove(\'show\')">关闭</button></div>'
       + '<div id="ai-test-out" class="ai-result" style="display:none;"></div>'
       + '</div></div>';
@@ -592,21 +600,7 @@
         ? '已填好硅基流动参数，请再填「语音服务 Key」（cloud.siliconflow.cn/account/ak），然后点保存'
         : '已填入「' + this.options[this.selectedIndex].text + '」，记得点保存');
     });
-    const sbFill = function () {
-      const c = sbCfg();
-      const f = function (id, v) { const el = m.querySelector('#' + id); if (el) el.value = v || ''; };
-      f('sb-url', c.url); f('sb-key', c.key); f('sb-table', c.table || 'elsa_kv');
-    };
-    m.querySelector('#ai-save').addEventListener('click', function () {
-      saveSbCfg({
-        url: (m.querySelector('#sb-url') || {}).value || '',
-        key: (m.querySelector('#sb-key') || {}).value || '',
-        table: (m.querySelector('#sb-table') || {}).value || 'elsa_kv'
-      });
-      sbFill();
-      if (sbReady()) { syncPush(true).then(function () { toast('云同步已开启'); }).catch(function (e) { toast('云同步失败：' + e.message); }); }
-    });
-    sbFill();
+    try { if (window.CloudSync) window.CloudSync.bindSettings(m); } catch (e) {}
     m.querySelector('#ai-save').addEventListener('click', function () {
       saveAiCfg({
         url: m.querySelector('#ai-url').value.trim(),
@@ -4985,93 +4979,11 @@ function reciteBodyHTML(cfg) {
   function calRenderAllPodiums() {
     document.querySelectorAll('.calc-pod').forEach(function (b) { calRenderPodium(b.getAttribute('data-pod')); });
   }
-  // ===== Supabase 云同步：本地永远先写，联网时自动补传；换浏览器/重发版本都不丢 =====
-  var SB_CFG_KEY = 'sb_cfg_v1';
-  var SB_TS_KEY = 'sb_ts_v1';
-  var SB_SKIP = { 'math_ai_cfg_v1': 1, 'sb_cfg_v1': 1, 'sb_ts_v1': 1 };
-  var sbDirty = false;
-  function sbCfg() { try { return JSON.parse(localStorage.getItem(SB_CFG_KEY) || '{}') || {}; } catch (e) { return {}; } }
-  function saveSbCfg(c) { try { localStorage.setItem(SB_CFG_KEY, JSON.stringify(c)); } catch (e) {} }
-  function sbReady() { const c = sbCfg(); return !!(c.url && c.key); }
-  function sbBase(u) { return String(u || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, ''); }
-  function sbTable() { return sbCfg().table || 'elsa_kv'; }
-  // 收集属于当前孩子的所有数据（不包含密钥）
-  function syncCollect() {
-    const out = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const full = localStorage.key(i);
-      const suffix = '::' + PROFILE_ID;
-      if (full && full.slice(-suffix.length) === suffix) {
-        const base = full.slice(0, full.length - suffix.length);
-        if (SB_SKIP[base]) continue;
-        out[base] = localStorage.getItem(full);
-      }
-    }
-    return out;
-  }
-  function syncPush(force) {
-    if (!sbReady()) return Promise.resolve(false);
-    const c = sbCfg();
-    const ts = Date.now();
-    const last = +(localStorage.getItem(SB_TS_KEY) || 0);
-    if (!force && !sbDirty && ts - last < 30000) return Promise.resolve(false);
-    const body = JSON.stringify({ profile: PROFILE_ID, data: syncCollect(), ts: ts });
-    return fetch(sbBase(c.url) + '/rest/v1/' + sbTable() + '?on_conflict=profile', {
-      method: 'POST',
-      headers: {
-        'apikey': c.key,
-        'Authorization': 'Bearer ' + c.key,
-        'Content-Type': 'application/json',
-        'Prefer': 'resolution=merge-duplicates'
-      },
-      body: body
-    }).then(function (r) {
-      if (r.ok) { try { localStorage.setItem(SB_TS_KEY, String(ts)); } catch (e) {} sbDirty = false; return true; }
-      return r.text().then(function (t) { throw new Error('HTTP ' + r.status + '：' + String(t).slice(0, 120)); });
-    });
-  }
-  function syncPull() {
-    if (!sbReady()) return Promise.resolve(false);
-    const c = sbCfg();
-    const url = sbBase(c.url) + '/rest/v1/' + sbTable() + '?profile=eq.' + encodeURIComponent(PROFILE_ID) + '&select=*';
-    return fetch(url, { headers: { 'apikey': c.key, 'Authorization': 'Bearer ' + c.key } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (rows) {
-        if (!rows || !rows.length) return false;
-        const row = rows[0];
-        const remote = row.data || {};
-        const remoteTs = +(row.ts || 0);
-        const localTs = +(localStorage.getItem(SB_TS_KEY) || 0);
-        if (remoteTs && remoteTs <= localTs) return false;
-        let changed = false;
-        Object.keys(remote).forEach(function (base) {
-          if (SB_SKIP[base]) return;
-          const full = base + '::' + PROFILE_ID;
-          if (localStorage.getItem(full) !== remote[base]) { localStorage.setItem(full, remote[base]); changed = true; }
-        });
-        try { localStorage.setItem(SB_TS_KEY, String(remoteTs)); } catch (e) {}
-        return changed;
-      });
-  }
-  function syncNow() { return syncPush(true).catch(function (e) { toast('云同步失败：' + e.message); return false; }); }
-  function syncBoot() {
-    if (!sbReady()) return;
-    if (sessionStorage.getItem('sb_pulled') !== '1') {
-      sessionStorage.setItem('sb_pulled', '1');
-      syncPull().then(function (changed) {
-        if (changed) location.reload();
-        else syncPush(true).catch(function () {});
-      }).catch(function () {});
-    } else {
-      syncPush(false).catch(function () {});
-    }
-    setInterval(function () { syncPush(false).catch(function () {}); }, 30000);
-    window.addEventListener('pagehide', function () { try { syncPush(true); } catch (e) {} });
-    document.addEventListener('visibilitychange', function () { if (document.hidden) { try { syncPush(true); } catch (e) {} } });
-  }
+  // ===== 云同步 ===== 旧的 Supabase 手写同步已由 CloudSync 模块取代（未登录时完全保持本机存储） =====
+  function syncBoot() { try { if (window.CloudSync) window.CloudSync.boot(); } catch (e) {} }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v93 打印错题本修复：冻结打印内容、选打印机时视图不再被提前销毁'
+  var BUILD_TAG = '2026-12-27 v94 云同步与完整备份：同一手机号登录跨设备同步错题/打卡/试卷/跟读进度与录音，另支持备份文件搬家'
   window.__BUILD_TAG = BUILD_TAG;
 
   /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====

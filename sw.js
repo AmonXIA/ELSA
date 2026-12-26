@@ -1,5 +1,5 @@
 /* Elsa数学小练 · Service Worker（离线缓存） */
-const CACHE = 'elsa-math-v93';
+const CACHE = 'elsa-math-v94';
 const ASSETS = [
   './elsa.html',
   './css/app.css',
@@ -11,6 +11,9 @@ const ASSETS = [
   './css/tutor.css',
   './css/parent-board.css',
   './css/wordbook.css',
+  './js/workbuddy-cloud-sdk.global.js',
+  './js/cloud-config.local.js',
+  './js/modules/cloud-sync.js',
   './js/data-wordbook.js',
   './js/data-listen.js',
   './js/data-listen-timing.js',

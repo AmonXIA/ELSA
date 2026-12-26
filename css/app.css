@@ -1840,3 +1840,12 @@ body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width
     .mult-tri-table .mh { padding: 3px 0; font-size: 10px; }
     .mult-wallpaper-scene { min-width: 720px; }
   }
+
+/* ===== 云同步 / 完整备份（设置面板） ===== */
+.cs-status { margin: 10px 0; padding: 10px 14px; border-radius: 12px; background: #f3f8ee; border: 2px dashed #cfe3b8; color: #567244; font-size: 13.5px; font-weight: 700; line-height: 1.7; }
+.cs-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.cs-row button, .cs-file { padding: 9px 16px; border: 2px solid #efe2e8; border-radius: 12px; background: #fff; color: #5f4b52; font-size: 14px; font-weight: 800; font-family: inherit; cursor: pointer; box-sizing: border-box; }
+.cs-row button.primary { background: linear-gradient(135deg, #d97ba6, #f39bbd); color: #fff; border-color: transparent; }
+.cs-row input:not([type=file]) { padding: 9px 12px; border: 2px solid #efe2e8; border-radius: 12px; font-size: 14px; font-family: inherit; box-sizing: border-box; }
+.cs-file { position: relative; overflow: hidden; display: inline-flex; align-items: center; }
+.cs-file input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

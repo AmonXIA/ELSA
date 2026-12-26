@@ -153,6 +153,31 @@
     });
     shadowRecs = {};   /* 只清内存里的 URL，IndexedDB 里的录音不动 */
   }
+  /* 云同步 / 完整备份用：导出、导入全部录音（ArrayBuffer，Safari 兼容） */
+  function exportAllRecs() {
+    return recTx('readonly', function (store) {
+      var out = [], req = store.openCursor();
+      req.onsuccess = function () {
+        var c = req.result;
+        if (!c) return;
+        var v = c.value || {}, raw = v.buf || v.blob;
+        if (raw && !(raw instanceof Blob)) {
+          out.push({ key: String(c.key), type: v.type || 'audio/webm', t: v.t || 0, buf: raw });
+        }
+        c.continue();
+      };
+      return out;
+    });
+  }
+  function importAllRecs(list) {
+    return recTx('readwrite', function (store) {
+      (list || []).forEach(function (r) {
+        if (!r || !r.buf) return;
+        store.put({ buf: r.buf, type: r.type || 'audio/webm', t: r.t || Date.now() }, String(r.key));
+      });
+      return (list || []).length;
+    });
+  }
 
   /* 英文原句 + 逐句中译 + 原版音频时间轴，三者和现有 LISTEN_TIMING 1:1 对齐 */
   function getShadowSentences(a) {
@@ -680,6 +705,8 @@
     compare: shadowCompare,
     toggleDone: shadowToggleDone,
     getSentences: function () { return shadowSents; },
+    exportRecs: exportAllRecs,
+    importRecs: importAllRecs,
     voiceLabel: VOICE_LABEL,
     init: function () {
       if (this._inited) return;
