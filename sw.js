@@ -1,5 +1,5 @@
 /* Elsa数学小练 · Service Worker（离线缓存） */
-const CACHE = 'elsa-math-v58';
+const CACHE = 'elsa-math-v59';
 const ASSETS = [
   './elsa.html',
   './css/app.css',
@@ -7,6 +7,7 @@ const ASSETS = [
   './css/ui-refresh.css',
   './css/ui-handdrawn.css',
   './css/crayon-all.css',
+  './css/exam-tracker.css',
   './css/tutor.css',
   './css/parent-board.css',
   './js/data-listen.js',
@@ -19,6 +20,7 @@ const ASSETS = [
   './js/modules/tutor.js',
   './js/modules/parent-board.js',
   './js/modules/ui-motion.js',
+  './js/modules/exam-tracker.js',
   './assets/elsa-bunny.png',
   './assets/shawn-bear.png',
   './assets/fox-teacher.png',
