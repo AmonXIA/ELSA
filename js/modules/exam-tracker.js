@@ -1,7 +1,7 @@
 /* ==========================================================
-   v59 · 考试成绩 / 试卷错题 / 趋势分析
-   - 每次考试按科目提交成绩（含班级均分）
-   - 提交试卷照片 + 逐题录入错题（题干/知识点/错因/正确答案）
+   v64 · 考试成绩 / 试卷错题 / 趋势分析
+   - 「成绩提交」与「试卷提交」合并成一个功能：一次填完成绩 + 试卷照片 + 错题自动关联
+   - 只填得分 → 仅记成绩；只传照片/录错题 → 仅存试卷；两者都有 → 一次生成并关联
    - 趋势分析：得分率折线、班均对比、薄弱知识点、错题清单
    数据存本机 localStorage，按孩子命名空间隔离；不改动原有题库与打卡逻辑
    ========================================================== */
@@ -11,7 +11,7 @@
   var SUBJECTS_ELSA = ['语文', '数学', '英语', '科学', '道德与法治', '其他'];
   var SUBJECTS_SHAWN = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道德与法治', '其他'];
   var state = { exams: [], papers: [] };
-  var tab = 'score';
+  var tab = 'submit';
   var filterSubject = 'all';
   var pendingImages = [];
   var el = null, bound = false;
@@ -43,13 +43,6 @@
   function subjectOpts(sel) {
     return subjects().map(function (s) { return '<option value="' + esc(s) + '"' + (s === sel ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('');
   }
-  function examOpts(sel) {
-    var list = state.exams.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-    return '<option value="">不关联考试</option>' + list.map(function (x) {
-      return '<option value="' + esc(x.id) + '"' + (sel === x.id ? ' selected' : '') + '>' + esc(x.date + ' ' + x.name + ' · ' + x.subject) + '</option>';
-    }).join('');
-  }
-
   /* ===== 图片压缩：避免 localStorage 被原图撑爆 ===== */
   function compress(file) {
     return new Promise(function (resolve) {
@@ -85,31 +78,56 @@
   }
 
   /* ===== 各页内容 ===== */
-  function scoreTab() {
-    var list = state.exams.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-    var rows = list.length ? list.map(function (x) {
-      var r = rate(x);
-      return '<div class="et-row"><span class="et-tag">' + esc(x.subject) + '</span>' +
+  /* 成绩提交 + 试卷提交合并成一个功能：一次填完，成绩与试卷自动关联 */
+  function submitTab() {
+    var exams = state.exams.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var papers = state.papers.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var items = exams.map(function (x) { return { kind: 'exam', date: x.date, x: x }; })
+      .concat(papers.map(function (x) { return { kind: 'paper', date: x.date, x: x }; }));
+    items.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    var rows = items.length ? items.map(function (it) {
+      var x = it.x;
+      if (it.kind === 'exam') {
+        var r = rate(x);
+        return '<div class="et-row"><span class="et-tag">✏️ ' + esc(x.subject) + '</span>' +
+          '<span class="et-main">' + esc(x.name) + '</span>' +
+          '<span class="et-sub">' + esc(x.date) + ' · ' + esc(x.score) + '/' + esc(x.full) +
+          (x.classAvg ? ' · 班均 ' + esc(x.classAvg) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span>' +
+          '<span class="et-rate ' + (r >= 85 ? 'good' : '') + '">' + r + '%</span>' +
+          '<button type="button" class="et-x" data-del-exam="' + esc(x.id) + '" title="删除">✕</button></div>';
+      }
+      var w = (x.wrongs || []).length, imgs = (x.images || []).length;
+      return '<div class="et-row">' +
+        (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + x.images[0] + '" alt="试卷缩略图">' : '<span class="et-tag">📄</span>') +
         '<span class="et-main">' + esc(x.name) + '</span>' +
-        '<span class="et-sub">' + esc(x.date) + ' · ' + esc(x.score) + '/' + esc(x.full) +
-        (x.classAvg ? ' · 班均 ' + esc(x.classAvg) : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span>' +
-        '<span class="et-rate ' + (r >= 85 ? 'good' : '') + '">' + r + '%</span>' +
-        '<button type="button" class="et-x" data-del-exam="' + esc(x.id) + '" title="删除">✕</button></div>';
-    }).join('') : '<div class="et-empty">还没有成绩记录，先在上面提交一次考试吧～</div>';
-    return '<div class="et-card"><h3>✏️ 提交一次考试成绩 <em>按科目逐次记录</em></h3>' +
+        '<span class="et-sub">' + esc(x.date) + ' · ' + esc(x.subject) + ' · ' + imgs + ' 页 · ' + w + ' 道错题' +
+        (x.examId ? ' · 已关联成绩' : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span>' +
+        '<button type="button" class="et-btn ghost" data-view-paper="' + esc(x.id) + '">查看</button>' +
+        '<button type="button" class="et-x" data-del-paper="' + esc(x.id) + '" title="删除">✕</button></div>';
+    }).join('') : '<div class="et-empty">还没有提交记录，在上面填一次考试成绩 / 试卷吧～</div>';
+    return '<div class="et-card"><h3>✏️ 提交一次考试 <em>成绩 + 试卷 + 错题，一次搞定</em></h3>' +
       '<div class="et-grid">' +
         f('考试日期', '<input type="date" id="et-ex-date" value="' + today() + '">') +
-        f('考试名称', '<input id="et-ex-name" placeholder="如：第三单元测 / 期中考试">') +
+        f('考试 / 试卷名称', '<input id="et-ex-name" placeholder="如：第三单元测 / 期中考试">') +
         f('科目', '<select id="et-ex-subject">' + subjectOpts('') + '</select>') +
-        f('得分', '<input type="number" id="et-ex-score" placeholder="如 92" min="0" step="0.5">') +
+        f('得分（选填）', '<input type="number" id="et-ex-score" placeholder="如 92；只想交试卷可留空" min="0" step="0.5">') +
         f('满分', '<input type="number" id="et-ex-full" value="100" min="1" step="1">') +
         f('班级均分（选填）', '<input type="number" id="et-ex-avg" placeholder="如 85" min="0" step="0.5">') +
         f('备注（选填）', '<input id="et-ex-note" placeholder="如：计算粗心、作文扣分">') +
       '</div>' +
-      '<div class="et-actions"><button type="button" class="et-btn primary" data-act="add-exam">＋ 保存这次成绩</button>' +
+      '<div style="margin-top:12px"><div class="et-field"><label>试卷照片（最多 4 页，自动压缩后存本机；可不传）</label>' +
+      '<input type="file" class="et-file-input" id="et-pa-files" accept="image/*" multiple></div>' +
+      '<div class="et-files" id="et-files-preview"></div></div>' +
+      '<div style="margin-top:14px"><div class="et-field"><label>本卷错题（逐题录入，可留空）</label></div>' +
+      '<div class="et-wrong-head"><span>题干</span><span>知识点</span><span>错因</span><span>正确答案</span><span></span></div>' +
+      '<div id="et-wrong-rows">' + wrongRow() + '</div>' +
+      '<div class="et-actions"><button type="button" class="et-btn" data-act="add-wrong-row">＋ 加一行错题</button></div></div>' +
+      '<div class="et-actions"><button type="button" class="et-btn primary" data-act="submit-all">💾 保存本次提交</button>' +
       '<button type="button" class="et-btn ghost" data-tab="trend">📈 去看趋势分析</button></div>' +
-      '<div class="et-hint">得分率 = 得分 ÷ 满分；填写班级均分后，趋势图会多一条蓝色对比虚线。</div></div>' +
-      '<div class="et-card"><h3>📋 成绩记录 <em>共 ' + list.length + ' 次</em></h3><div class="et-list">' + rows + '</div></div>';
+      '<div class="et-hint">填了得分就记一次成绩；传了照片或录了错题就存一份试卷，两者都有时自动关联。' +
+      '得分率 = 得分 ÷ 满分，填班级均分后趋势图会多一条蓝色对比虚线；知识点会汇总成薄弱点排行。</div></div>' +
+      '<div class="et-card"><h3>📋 提交记录 <em>共 ' + items.length + ' 条（成绩 ' + exams.length + ' · 试卷 ' + papers.length + '）</em></h3>' +
+      '<div class="et-list">' + rows + '</div></div>';
   }
   function f(label, input) { return '<div class="et-field"><label>' + label + '</label>' + input + '</div>'; }
 
@@ -121,38 +139,6 @@
       '<input class="et-w-answer" placeholder="正确答案">' +
       '<button type="button" class="et-x" data-remove-wrong-row="1" title="移除">✕</button></div>';
   }
-  function paperTab() {
-    var list = state.papers.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-    var rows = list.length ? list.map(function (x) {
-      var w = (x.wrongs || []).length, imgs = (x.images || []).length;
-      return '<div class="et-row">' +
-        (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + x.images[0] + '" alt="试卷缩略图">' : '<span class="et-tag">无图</span>') +
-        '<span class="et-main">' + esc(x.name) + '</span>' +
-        '<span class="et-sub">' + esc(x.date) + ' · ' + esc(x.subject) + ' · ' + imgs + ' 页 · ' + w + ' 道错题' +
-        (x.examId ? ' · 已关联考试' : '') + '</span>' +
-        '<button type="button" class="et-btn ghost" data-view-paper="' + esc(x.id) + '">查看</button>' +
-        '<button type="button" class="et-x" data-del-paper="' + esc(x.id) + '" title="删除">✕</button></div>';
-    }).join('') : '<div class="et-empty">还没有提交试卷，上传照片并录入错题后就能做分析啦～</div>';
-    return '<div class="et-card"><h3>📄 提交试卷与错题 <em>照片 + 逐题标注</em></h3>' +
-      '<div class="et-grid">' +
-        f('试卷日期', '<input type="date" id="et-pa-date" value="' + today() + '">') +
-        f('试卷名称', '<input id="et-pa-name" placeholder="如：数学第三单元卷">') +
-        f('科目', '<select id="et-pa-subject">' + subjectOpts('') + '</select>') +
-        f('关联考试（选填）', '<select id="et-pa-exam">' + examOpts('') + '</select>') +
-        f('备注（选填）', '<input id="et-pa-note" placeholder="如：附加题没做完">') +
-      '</div>' +
-      '<div style="margin-top:12px"><div class="et-field"><label>试卷照片（最多 4 页，自动压缩后存本机）</label>' +
-      '<input type="file" class="et-file-input" id="et-pa-files" accept="image/*" multiple></div>' +
-      '<div class="et-files" id="et-files-preview"></div></div>' +
-      '<div style="margin-top:14px"><div class="et-field"><label>本卷错题（逐题录入，可留空只传照片）</label></div>' +
-      '<div class="et-wrong-head"><span>题干</span><span>知识点</span><span>错因</span><span>正确答案</span><span></span></div>' +
-      '<div id="et-wrong-rows">' + wrongRow() + '</div>' +
-      '<div class="et-actions"><button type="button" class="et-btn" data-act="add-wrong-row">＋ 加一行错题</button>' +
-      '<button type="button" class="et-btn primary" data-act="add-paper">💾 保存试卷</button></div></div>' +
-      '<div class="et-hint">知识点字段会汇总成「薄弱知识点」排行；错题可一键加入原有错题本。</div></div>' +
-      '<div class="et-card"><h3>🗂 已提交试卷 <em>共 ' + list.length + ' 份</em></h3><div class="et-list">' + rows + '</div></div>';
-  }
-
   function chartSvg(list) {
     var W = 600, H = 250, L = 42, R = 18, T = 18, B = 44;
     var iw = W - L - R, ih = H - T - B;
@@ -210,13 +196,13 @@
       return '<div class="et-bar"><span class="et-bar-lab">' + esc(t) + '</span>' +
         '<span class="et-bar-track"><span class="et-bar-fill" style="width:' + Math.round(topicCount[t] / topN * 100) + '%"></span></span>' +
         '<span class="et-bar-num">' + topicCount[t] + '</span></div>';
-    }).join('') : '<div class="et-empty">还没有标注知识点，提交试卷时填一下「知识点」就能看到排行</div>';
+    }).join('') : '<div class="et-empty">还没有标注知识点，提交时填一下「知识点」就能看到排行</div>';
     var wrongRows = wrongs.length ? '<div class="et-list et-scroll">' + wrongs.slice(0, 50).map(function (w) {
       return '<div class="et-row"><span class="et-tag">' + esc(w.subject) + '</span>' +
         '<span class="et-main">' + esc(w.q) + '</span>' +
         '<span class="et-sub">' + esc(w.topic) + (w.reason ? ' · ' + esc(w.reason) : '') +
         (w.answer ? ' · 正解 ' + esc(w.answer) : '') + ' · ' + esc(w.date) + '</span></div>';
-    }).join('') + '</div>' : '<div class="et-empty">还没有录入错题，去「试卷提交」页逐题标注吧～</div>';
+    }).join('') + '</div>' : '<div class="et-empty">还没有录入错题，去「成绩 / 试卷提交」页逐题标注吧～</div>';
 
     var subjOpts = '<option value="all"' + (filterSubject === 'all' ? ' selected' : '') + '>全部科目</option>' +
       subjects().map(function (s) { return '<option value="' + esc(s) + '"' + (s === filterSubject ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('');
@@ -235,7 +221,7 @@
       '<div class="et-card"><h3>🎯 薄弱知识点 Top 6 <em>来自试卷错题标注</em></h3><div class="et-bars">' + bars + '</div></div>' +
       '<div class="et-card"><h3>📕 错题清单 <em>共 ' + wrongs.length + ' 道</em></h3>' + wrongRows +
       '<div class="et-actions"><button type="button" class="et-btn primary" data-act="to-wrongbook">📓 把这些错题加入错题本</button>' +
-      '<button type="button" class="et-btn ghost" data-tab="paper">＋ 继续提交试卷</button></div></div>';
+      '<button type="button" class="et-btn ghost" data-tab="submit">＋ 继续提交成绩 / 试卷</button></div></div>';
   }
   function kpi(v, label) { return '<div class="et-kpi"><b>' + esc(v) + '</b><span>' + esc(label) + '</span></div>'; }
 
@@ -248,9 +234,9 @@
       ' · 每次考试成绩 / 试卷照片 / 错题趋势，数据只存在本机</p></div>' +
       '<button type="button" class="et-close" data-act="close">✕ 关闭</button></div>' +
       '<div class="et-tabs">' +
-      tabBtn('score', '✏️ 成绩录入') + tabBtn('paper', '📄 试卷提交') + tabBtn('trend', '📈 趋势分析') +
-      '</div><div id="et-body">' + (tab === 'score' ? scoreTab() : tab === 'paper' ? paperTab() : trendTab()) + '</div></div>';
-    if (tab === 'paper') {
+      tabBtn('submit', '✏️ 成绩 / 试卷提交') + tabBtn('trend', '📈 趋势分析') +
+      '</div><div id="et-body">' + (tab === 'trend' ? trendTab() : submitTab()) + '</div></div>';
+    if (tab !== 'trend') {
       var box = document.getElementById('et-files-preview');
       if (box && pendingImages.length) box.innerHTML = pendingImages.map(function (d, i) {
         return '<img class="et-thumb" src="' + d + '" alt="试卷第 ' + (i + 1) + ' 页">';
@@ -283,7 +269,11 @@
   function onClick(e) {
     var t = e.target.closest ? e.target.closest('[data-act],[data-tab],[data-del-exam],[data-del-paper],[data-view-paper],[data-remove-wrong-row]') : null;
     if (!t) return;
-    if (t.hasAttribute('data-tab')) { tab = t.getAttribute('data-tab'); render(); return; }
+    if (t.hasAttribute('data-tab')) {
+      var nt = t.getAttribute('data-tab');
+      tab = (nt === 'score' || nt === 'paper') ? 'submit' : nt;   // 兼容旧的 score / paper 入口
+      render(); return;
+    }
     if (t.hasAttribute('data-remove-wrong-row')) { var row = t.closest('.et-wrong-row'); if (row) row.remove(); return; }
     if (t.hasAttribute('data-del-exam')) {
       var eid = t.getAttribute('data-del-exam');
@@ -299,30 +289,15 @@
     if (t.hasAttribute('data-view-paper')) { showPaper(t.getAttribute('data-view-paper')); return; }
     var act = t.getAttribute('data-act');
     if (act === 'close') { close(); return; }
-    if (act === 'add-exam') addExam();
     if (act === 'add-wrong-row') {
       var rows = document.getElementById('et-wrong-rows');
       if (rows) rows.insertAdjacentHTML('beforeend', wrongRow());
       return;
     }
-    if (act === 'add-paper') addPaper();
+    if (act === 'submit-all') submitAll();
     if (act === 'to-wrongbook') toWrongBook();
   }
-  function addExam() {
-    var name = val('et-ex-name'), score = val('et-ex-score'), full = val('et-ex-full');
-    if (!name) { toast('先填一下考试名称'); return; }
-    if (score === '' || !full || Number(full) <= 0) { toast('请填写得分和满分'); return; }
-    state.exams.push({
-      id: uid('e'), date: val('et-ex-date') || today(), name: name,
-      subject: val('et-ex-subject') || '其他', score: Number(score), full: Number(full),
-      classAvg: val('et-ex-avg') === '' ? '' : Number(val('et-ex-avg')), note: val('et-ex-note')
-    });
-    if (!save()) return;
-    render(); toast('✅ 成绩已保存，去「趋势分析」看看变化');
-  }
-  function addPaper() {
-    var name = val('et-pa-name');
-    if (!name) { toast('先填一下试卷名称'); return; }
+  function collectWrongs() {
     var wrongs = [];
     document.querySelectorAll('#et-wrong-rows .et-wrong-row').forEach(function (row) {
       var q = (row.querySelector('.et-w-q') || {}).value || '';
@@ -334,14 +309,41 @@
         answer: String((row.querySelector('.et-w-answer') || {}).value || '').trim()
       });
     });
-    state.papers.push({
-      id: uid('p'), date: val('et-pa-date') || today(), name: name,
-      subject: val('et-pa-subject') || '其他', examId: val('et-pa-exam'),
-      note: val('et-pa-note'), images: pendingImages.slice(), wrongs: wrongs
-    });
-    if (!save()) return;
+    return wrongs;
+  }
+  /* 一次提交：填了得分就记成绩，传了照片 / 录了错题就存试卷，两者都有时自动关联 */
+  function submitAll() {
+    var name = val('et-ex-name');
+    if (!name) { toast('先填一下考试 / 试卷名称'); return; }
+    var score = val('et-ex-score'), full = val('et-ex-full');
+    var hasScore = score !== '' && isFinite(Number(score)) && Number(full) > 0;
+    if (score !== '' && !hasScore) { toast('得分或满分填得不对，检查后再保存'); return; }
+    var wrongs = collectWrongs();
+    var imgs = pendingImages.slice();
+    var hasPaper = imgs.length > 0 || wrongs.length > 0;
+    if (!hasScore && !hasPaper) { toast('填一下得分，或上传试卷照片 / 录入错题再保存'); return; }
+    var snapshot = JSON.stringify(state);
+    var examId = '';
+    if (hasScore) {
+      examId = uid('e');
+      state.exams.push({
+        id: examId, date: val('et-ex-date') || today(), name: name,
+        subject: val('et-ex-subject') || '其他', score: Number(score), full: Number(full),
+        classAvg: val('et-ex-avg') === '' ? '' : Number(val('et-ex-avg')), note: val('et-ex-note')
+      });
+    }
+    if (hasPaper) {
+      state.papers.push({
+        id: uid('p'), date: val('et-ex-date') || today(), name: name,
+        subject: val('et-ex-subject') || '其他', examId: examId,
+        note: val('et-ex-note'), images: imgs, wrongs: wrongs
+      });
+    }
+    if (!save()) { try { state = JSON.parse(snapshot); } catch (e) {} return; }
     pendingImages = [];
-    render(); toast('✅ 试卷已保存（' + wrongs.length + ' 道错题）');
+    render();
+    toast('✅ 已保存 ' + (hasScore ? '成绩' : '') + (hasScore && hasPaper ? ' + ' : '') +
+      (hasPaper ? '试卷（' + wrongs.length + ' 道错题）' : '') + '，去「趋势分析」看看变化');
   }
   function toWrongBook() {
     var list = [];
@@ -377,7 +379,7 @@
   }
   function open(tabName) {
     ensure(); bind(); load();
-    if (tabName) tab = tabName;
+    if (tabName) tab = (tabName === 'score' || tabName === 'paper') ? 'submit' : tabName;
     render();
     el.classList.add('show');
   }

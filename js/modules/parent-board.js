@@ -137,7 +137,7 @@
       try { if (typeof window.paperDownloadExcel === 'function') window.paperDownloadExcel(); } catch (e) {}
     });
     document.getElementById('pb-exam').addEventListener('click', function () {
-      close(); try { if (window.ExamTracker) ExamTracker.open('score'); } catch (e) {}
+      close(); try { if (window.ExamTracker) ExamTracker.open('submit'); } catch (e) {}
     });
     document.getElementById('pb-export').addEventListener('click', function () {
       var s = stats();
