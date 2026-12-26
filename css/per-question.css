@@ -1,0 +1,20 @@
+/* 一题一题即时反馈 */
+.pq-right, .calc-item.right, .vcol.right, .think-item.right {
+  outline: 2px solid rgba(46, 180, 110, 0.55);
+  background: rgba(46, 180, 110, 0.06);
+  border-radius: 10px;
+  transition: background 0.2s ease, outline 0.2s ease;
+}
+.pq-wrong, .calc-item.wrong, .vcol.wrong, .think-item.wrong {
+  outline: 2px solid rgba(230, 80, 80, 0.55);
+  background: rgba(230, 80, 80, 0.06);
+  border-radius: 10px;
+  transition: background 0.2s ease, outline 0.2s ease;
+}
+.mark {
+  font-weight: 800;
+  margin-left: 6px;
+  font-size: 16px;
+}
+.pq-right .mark, .right .mark { color: #1f9d57; }
+.pq-wrong .mark, .wrong .mark { color: #d64545; }
