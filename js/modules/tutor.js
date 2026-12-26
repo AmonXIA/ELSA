@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=87';
+  var FACE = './assets/fox-teacher.png?v=88';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -1567,7 +1567,26 @@
     } else if (subj === 'chin') {
       fill(shuffle(buildPool('chin')));
     } else if (/^(df|ls|dl|sw)$/.test(subj)) {
-      fill(shuffle(buildPool('recite:' + subj)));
+      /* 背诵类错题：同单元优先 → 同学期 → 全科，别从整个学段乱抽 */
+      var rb = (typeof RECITE_BANKS !== 'undefined') && RECITE_BANKS[subj];
+      var rflat = [];
+      if (rb && rb.terms) Object.keys(rb.terms).forEach(function (tk) {
+        (rb.terms[tk].units || []).forEach(function (u) {
+          (u.i || []).forEach(function (pair) {
+            if (pair && pair[0]) rflat.push({
+              q: pair[0], answer: String(pair[1] || ''), exp: '', options: null, kind: 'recite',
+              topic: (rb.name || '') + ' · ' + tk + ' · ' + u.n, term: tk, unit: u.n
+            });
+          });
+        });
+      });
+      var parts = String(topic || '').split('·').map(function (x) { return x.trim(); });
+      var unitName = parts[parts.length - 1] || '';
+      var termName = parts.length > 2 ? parts[parts.length - 2] : '';
+      if (unitName) fill(shuffle(rflat.filter(function (q) { return q.unit === unitName; })));
+      if (out.length < n && termName) fill(shuffle(rflat.filter(function (q) { return q.term === termName; })));
+      if (out.length < n) fill(shuffle(rflat));
+      if (out.length < n) fill(shuffle(buildPool('recite:' + subj)));
     } else {
       fill(shuffle(engItemQs(globalArr('ENG_ITEMS') || [])));
       fill(genFrom('all', 4));
