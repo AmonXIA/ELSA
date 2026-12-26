@@ -1,6 +1,8 @@
 /* ==========================================================
-   v91 · 考试成绩 / 试卷错题 / 趋势分析（试卷照片可交给小狐狸流式语音讲解）
-   - 趋势图的分数点可点击下钻：本次考试信息 + 关联的单元试卷 / 照片 / 错题
+   v92 · 考试成绩 / 试卷错题 / 趋势分析（试卷照片可交给小狐狸流式语音讲解）
+   - 上传试卷照片可一键让小狐狸视觉识别错题，自动回填错题表，核对后保存
+   - 提交时自动把本卷错题按科目整理进错题本（带知识点/正解、同题干去重），无需再点趋势页按钮
+   - 趋势图上的分数点可点击下钻：本次考试信息 + 关联的单元试卷 / 照片 / 错题
    - 「成绩提交」与「试卷提交」合并成一个功能：一次填完成绩 + 试卷照片 + 错题自动关联
    - 只填得分 → 仅记成绩；只传照片/录错题 → 仅存试卷；两者都有 → 一次生成并关联
    - 趋势分析：得分率折线、班均对比、薄弱知识点、错题清单
@@ -15,11 +17,16 @@
   var tab = 'submit';
   var filterSubject = 'all';
   var pendingImages = [];
+  var draftWrongs = null;   /* 未保存的错题行草稿，切页签 / 刷新弹层不丢 */
+  var draftForm = null;     /* 一并保留考试名称、科目等表单字段 */
+  var skipCapture = false;  /* 提交成功后跳过一次草稿抓取 */
+  var FORM_IDS = ['et-ex-date', 'et-ex-name', 'et-ex-subject', 'et-ex-score', 'et-ex-full', 'et-ex-avg', 'et-ex-note'];
+  var aiScanning = false;
   var el = null, bound = false;
 
   function profileId() { try { return (typeof PROFILE_ID !== 'undefined') ? PROFILE_ID : 'elsa'; } catch (e) { return 'elsa'; } }
   /* 与首页向日葵中心一致的蜡笔彩绘卡通形象 */
-  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=91'; }
+  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=92'; }
   function key() { return KEY + '::' + profileId(); }
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)
@@ -28,6 +35,35 @@
   }
   function uid(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
   function subjects() { return profileId() === 'shawn' ? SUBJECTS_SHAWN : SUBJECTS_ELSA; }
+  /* 试卷科目中文名 → 错题本分组 key，保证自动整理后分组准确（不靠题干猜） */
+  function subjectKey(cn) {
+    var s = String(cn || '');
+    if (/语文/.test(s)) return 'chin';
+    if (/数学/.test(s)) return 'math';
+    if (/英语/.test(s)) return 'eng';
+    if (/道德|道法|政治/.test(s)) return 'df';
+    if (/历史/.test(s)) return 'ls';
+    if (/地理/.test(s)) return 'dl';
+    if (/生物/.test(s)) return 'sw';
+    return 'other';
+  }
+  /* AI 识别沿用小狐狸答疑的 ⚙️ 接口设置，不需要用户再配一次 */
+  function aiCfg() {
+    try { if (typeof window.aiCfg === 'function') return window.aiCfg() || {}; } catch (e) {}
+    try {
+      var raw = localStorage.getItem('math_ai_cfg_v1') ||
+        localStorage.getItem('math_ai_cfg_v1::' + profileId()) || '{}';
+      return JSON.parse(raw) || {};
+    } catch (e) { return {}; }
+  }
+  function aiEndpoint(u) {
+    try { if (typeof window.aiEndpoint === 'function') return window.aiEndpoint(u); } catch (e) {}
+    var x = (u || 'https://api.openai.com/v1/chat/completions').trim().replace(/\/+$/, '');
+    if (/\/chat\/completions$/.test(x)) return x;
+    if (/\/v\d+$/.test(x)) return x + '/chat/completions';
+    if (/^https?:\/\/[^\/]+$/.test(x)) return x + '/v1/chat/completions';
+    return x + '/chat/completions';
+  }
   function toast(msg) { try { if (typeof window.toast === 'function') window.toast(msg); } catch (e) {} }
   function today() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function load() {
@@ -104,6 +140,7 @@
         (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + x.images[0] + '" alt="试卷缩略图">' : '<span class="et-tag">无图</span>') +
         '<span class="et-main">' + esc(x.name) + '</span>' +
         '<span class="et-sub">' + esc(x.date) + ' · ' + esc(x.subject) + ' · ' + imgs + ' 页 · ' + w + ' 道错题' +
+        (x.wbAdded ? ' · <b>已入错题本 ' + esc(x.wbAdded) + ' 道</b>' : '') +
         (x.examId ? ' · 已关联成绩' : '') + (x.note ? ' · ' + esc(x.note) : '') + '</span>' +
         '<button type="button" class="et-btn ghost" data-view-paper="' + esc(x.id) + '">查看</button>' +
         '<button type="button" class="et-x" data-del-paper="' + esc(x.id) + '" title="删除">✕</button></div>';
@@ -120,27 +157,136 @@
       '</div>' +
       '<div style="margin-top:12px"><div class="et-field"><label>试卷照片（最多 4 页，自动压缩后存本机；可不传）</label>' +
       '<input type="file" class="et-file-input" id="et-pa-files" accept="image/*" multiple></div>' +
-      '<div class="et-files" id="et-files-preview"></div></div>' +
-      '<div style="margin-top:14px"><div class="et-field"><label>本卷错题（逐题录入，可留空）</label></div>' +
+      '<div class="et-files" id="et-files-preview"></div>' +
+      '<div class="et-actions"><button type="button" class="et-btn" data-act="ai-scan">🦊 让小狐狸从照片里自动找出错题</button>' +
+      '<span class="et-hint" style="align-self:center">识别后自动填进下面的错题表，核对一下再保存</span></div>' +
+      '<div class="et-ai-status" id="et-ai-status"></div></div>' +
+      '<div style="margin-top:14px"><div class="et-field"><label>本卷错题（自动识别或逐题录入，可留空）</label></div>' +
       '<div class="et-wrong-head"><span>题干</span><span>知识点</span><span>错因</span><span>正确答案</span><span></span></div>' +
       '<div id="et-wrong-rows">' + wrongRow() + '</div>' +
-      '<div class="et-actions"><button type="button" class="et-btn" data-act="add-wrong-row">＋ 加一行错题</button></div></div>' +
+      '<div class="et-actions"><button type="button" class="et-btn" data-act="add-wrong-row">＋ 加一行错题</button>' +
+      '<span class="et-hint" style="align-self:center">保存时会按科目自动整理进错题本，并按知识点举一反三</span></div></div>' +
       '<div class="et-actions"><button type="button" class="et-btn primary" data-act="submit-all">保存本次提交</button>' +
       '<button type="button" class="et-btn ghost" data-tab="trend">去看趋势分析</button></div>' +
       '<div class="et-hint">填了得分就记一次成绩；传了照片或录了错题就存一份试卷，两者都有时自动关联。' +
-      '得分率 = 得分 ÷ 满分，填班级均分后趋势图会多一条蓝色对比虚线；知识点会汇总成薄弱点排行。</div></div>' +
+      '本卷错题保存时会自动按科目整理进错题本（同题干不重复收录），知识点会汇总成薄弱点排行；' +
+      '得分率 = 得分 ÷ 满分，填班级均分后趋势图会多一条蓝色对比虚线。</div></div>' +
       '<div class="et-card"><h3>提交记录 <em>共 ' + items.length + ' 条（成绩 ' + exams.length + ' · 试卷 ' + papers.length + '）</em></h3>' +
       '<div class="et-list">' + rows + '</div></div>';
   }
   function f(label, input) { return '<div class="et-field"><label>' + label + '</label>' + input + '</div>'; }
 
-  function wrongRow() {
+  function wrongRow(w) {
+    w = w || {};
+    function v(k, ph) { return 'value="' + esc(w[k] || '') + '" placeholder="' + ph + '"'; }
     return '<div class="et-wrong-row">' +
-      '<input class="et-w-q" placeholder="题干 / 错在哪一步">' +
-      '<input class="et-w-topic" placeholder="知识点，如：移项变号">' +
-      '<input class="et-w-reason" placeholder="错因，如：粗心 / 不会">' +
-      '<input class="et-w-answer" placeholder="正确答案">' +
+      '<input class="et-w-q" ' + v('q', '题干 / 错在哪一步') + '>' +
+      '<input class="et-w-topic" ' + v('topic', '知识点，如：移项变号') + '>' +
+      '<input class="et-w-reason" ' + v('reason', '错因，如：粗心 / 不会') + '>' +
+      '<input class="et-w-answer" ' + v('answer', '正确答案') + '>' +
       '<button type="button" class="et-x" data-remove-wrong-row="1" title="移除">✕</button></div>';
+  }
+  function setAiStatus(msg, bad) {
+    var box = document.getElementById('et-ai-status');
+    if (box) { box.textContent = msg || ''; box.className = 'et-ai-status' + (msg ? ' show' : '') + (bad ? ' bad' : ''); }
+  }
+  /* 视觉模型只返回 JSON 数组；容错去掉 ```json 代码块与前后解释文字 */
+  function parseWrongJson(text) {
+    var t = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+    var m = t.match(/\[[\s\S]*\]/);
+    var arr;
+    try { arr = JSON.parse(m ? m[0] : t); } catch (e) { return []; }
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(function (w) { return w && String(w.q || '').trim(); }).map(function (w) {
+      return {
+        q: String(w.q || '').trim().slice(0, 240),
+        topic: String(w.topic || '').trim().slice(0, 40),
+        reason: String(w.reason || '').trim().slice(0, 40),
+        answer: String(w.answer === undefined || w.answer === null ? '' : w.answer).trim().slice(0, 160)
+      };
+    }).slice(0, 20);
+  }
+  /* 把本次（或历史）错题整理进 app.js 的错题本：带准确科目、知识点、正解，按题干去重 */
+  function pushWrongs(wrongs, subjectCn, paperName) {
+    if (!wrongs || !wrongs.length) return 0;
+    var list = wrongs.map(function (w) {
+      return {
+        q: w.q, answer: w.answer || '',
+        topic: w.topic || (subjectCn ? subjectCn + ' · 试卷错题' : '试卷错题'),
+        subject: subjectKey(subjectCn), reason: w.reason || ''
+      };
+    });
+    try {
+      if (typeof window.addWrongItems === 'function') return window.addWrongItems(list, true) || 0;
+    } catch (e) {}
+    return 0;
+  }
+  /* 上传试卷照片后一键识别错题 → 回填错题表 → 保存时自动入库 */
+  async function aiScan() {
+    if (aiScanning) return;
+    var imgs = pendingImages.slice(0, 4);
+    if (!imgs.length) { toast('先上传试卷照片，再让小狐狸找错题'); return; }
+    var c = aiCfg();
+    if (!c.key) {
+      try { if (typeof window.openAiSettings === 'function') window.openAiSettings(); } catch (e) {}
+      toast('先在 ⚙️ 接口设置里填好接口地址与 API Key（和小狐狸答疑共用一份）');
+      setAiStatus('没读到接口配置；也可以直接在下面逐题录入，不影响提交。', true);
+      return;
+    }
+    var btn = el.querySelector('[data-act="ai-scan"]');
+    aiScanning = true;
+    if (btn) { btn.disabled = true; btn.textContent = '🦊 正在读试卷…'; }
+    setAiStatus('正在看 ' + imgs.length + ' 页试卷，找打叉 / 扣分 / 红笔订正的题，稍等几秒…');
+    try {
+      var content = [{ type: 'text', text:
+        '这是一份学生的试卷照片。请找出所有做错、被打叉、扣分或有红笔订正的题，' +
+        '每题给出：q（题干或错在哪一步，简明）、topic（对应知识点）、reason（错因，如粗心/不会/概念混淆）、answer（正确答案）。' +
+        '只输出一个 JSON 数组，形如 [{"q":"","topic":"","reason":"","answer":""}]，不要输出解释文字、不要 Markdown 代码块。' +
+        '如果照片里看不出错题，输出 []。' }];
+      imgs.forEach(function (d, i) {
+        content.push({ type: 'text', text: '【试卷第 ' + (i + 1) + ' 页】' });
+        content.push({ type: 'image_url', image_url: { url: d } });
+      });
+      var body = {
+        model: c.model || 'Qwen/Qwen3-VL-32B-Instruct', temperature: 0.2, max_tokens: 1600,
+        messages: [{ role: 'system', content: '你是严谨的试卷错题整理助手，只输出 JSON 数组，不输出任何其它内容。' },
+                   { role: 'user', content: content }]
+      };
+      var res = await fetch(aiEndpoint(c.url), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
+        body: JSON.stringify(body)
+      });
+      var raw = '';
+      if (!res.ok) raw = await res.text().catch(function () { return ''; });
+      if (!res.ok) {
+        if (res.status === 402 || /balance is insufficient/i.test(raw)) throw new Error('账户余额不足（HTTP 402），充值后再试');
+        if (res.status === 400 && /image|vision|multimodal|不支持图片/i.test(raw)) throw new Error('当前模型不支持看图片，请在 ⚙️ 接口设置里换成视觉模型');
+        throw new Error('接口返回 HTTP ' + res.status + '：' + raw.slice(0, 180));
+      }
+      var j = await res.json();
+      var text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+      var arr = parseWrongJson(text);
+      if (!arr.length) { setAiStatus('没在照片里找到明显的错题（也可能模型没按 JSON 返回），可以在下面逐题录入后再保存。', true); toast('没识别出错题，试试手工录入'); return; }
+      var rows = document.getElementById('et-wrong-rows');
+      if (rows) {
+        /* 先清掉空行，避免识别结果后面挂一串空输入框 */
+        rows.querySelectorAll('.et-wrong-row').forEach(function (r) {
+          var q = r.querySelector('.et-w-q');
+          if (q && !String(q.value || '').trim()) r.remove();
+        });
+        arr.forEach(function (w) { rows.insertAdjacentHTML('beforeend', wrongRow(w)); });
+      }
+      setAiStatus('🦊 找到 ' + arr.length + ' 道错题并已填进下表，请核对题干、正确答案和上面的科目；点「保存本次提交」就会按科目自动整理进错题本。');
+      toast('识别到 ' + arr.length + ' 道错题，核对后保存即可');
+    } catch (e) {
+      var msg = (e && e.message) ? e.message : String(e);
+      setAiStatus('识别失败：' + msg + '。可以直接在下面逐题录入，不影响提交。', true);
+      toast('自动识别没成功，可手工录入');
+    } finally {
+      aiScanning = false;
+      if (btn) { btn.disabled = false; btn.textContent = '🦊 让小狐狸从照片里自动找出错题'; }
+    }
   }
   function chartSvg(list) {
     var W = 600, H = 250, L = 42, R = 18, T = 18, B = 44;
@@ -229,14 +375,37 @@
       '<div class="et-hint">点图上的分数圆点（或百分比），就能看这次考试是哪个单元、对应哪份试卷、照片和错题。</div></div>' +
       '<div class="et-card"><h3>薄弱知识点 Top 6 <em>来自试卷错题标注</em></h3><div class="et-bars">' + bars + '</div></div>' +
       '<div class="et-card"><h3>错题清单 <em>共 ' + wrongs.length + ' 道</em></h3>' + wrongRows +
-      '<div class="et-actions"><button type="button" class="et-btn primary" data-act="to-wrongbook">把这些错题加入错题本</button>' +
-      '<button type="button" class="et-btn ghost" data-tab="submit">＋ 继续提交成绩 / 试卷</button></div></div>';
+      '<div class="et-actions"><button type="button" class="et-btn primary" data-act="to-wrongbook">补录历史试卷错题到错题本</button>' +
+      '<button type="button" class="et-btn ghost" data-tab="submit">＋ 继续提交成绩 / 试卷</button></div>' +
+      '<div class="et-hint">新提交的试卷会在保存时自动整理，不需要再点这个；这里只用于补录以前存过的旧试卷。</div></div>';
   }
   function kpi(v, label) { return '<div class="et-kpi"><b>' + esc(v) + '</b><span>' + esc(label) + '</span></div>'; }
+
+  /* 弹层重绘前把录入中的错题行存成草稿，避免切页签后 AI 识别结果丢失 */
+  function captureDraft() {
+    if (!document.getElementById('et-wrong-rows')) return;
+    var arr = collectWrongs();
+    draftWrongs = arr.length ? arr : null;
+    var d = {};
+    FORM_IDS.forEach(function (id) { var x = document.getElementById(id); if (x) d[id] = x.value; });
+    draftForm = d;
+  }
+  function restoreDraft() {
+    var rows = document.getElementById('et-wrong-rows');
+    if (rows && draftWrongs && draftWrongs.length) {
+      rows.innerHTML = draftWrongs.map(function (w) { return wrongRow(w); }).join('');
+    }
+    if (draftForm) FORM_IDS.forEach(function (id) {
+      var x = document.getElementById(id);
+      if (x && draftForm[id] !== undefined && draftForm[id] !== '') x.value = draftForm[id];
+    });
+  }
 
   /* ===== 渲染 / 事件 ===== */
   function render() {
     if (!el) return;
+    if (!skipCapture) captureDraft();
+    skipCapture = false;
     el.innerHTML = '<div class="et-box" role="dialog" aria-label="考试成绩与试卷分析">' +
       '<div class="et-head"><img class="et-face" src="' + coreFace() + '" alt="">' +
       '<div><h2>考试成绩 · 试卷分析</h2><p>' + esc(profileId() === 'shawn' ? 'Shawn' : 'Elsa') +
@@ -250,6 +419,7 @@
       if (box && pendingImages.length) box.innerHTML = pendingImages.map(function (d, i) {
         return '<img class="et-thumb" src="' + d + '" alt="试卷第 ' + (i + 1) + ' 页">';
       }).join('') + '<span class="et-sub">共 ' + pendingImages.length + ' 页</span>';
+      restoreDraft();
     }
   }
   function tabBtn(k, label) { return '<button type="button" class="et-tab' + (tab === k ? ' active' : '') + '" data-tab="' + k + '">' + label + '</button>'; }
@@ -304,6 +474,7 @@
       if (rows) rows.insertAdjacentHTML('beforeend', wrongRow());
       return;
     }
+    if (act === 'ai-scan') { aiScan(); return; }
     if (act === 'submit-all') submitAll();
     if (act === 'to-wrongbook') toWrongBook();
   }
@@ -329,6 +500,7 @@
     var hasScore = score !== '' && isFinite(Number(score)) && Number(full) > 0;
     if (score !== '' && !hasScore) { toast('得分或满分填得不对，检查后再保存'); return; }
     var wrongs = collectWrongs();
+    var subjectCn = val('et-ex-subject') || '其他';
     var imgs = pendingImages.slice();
     var hasPaper = imgs.length > 0 || wrongs.length > 0;
     if (!hasScore && !hasPaper) { toast('填一下得分，或上传试卷照片 / 录入错题再保存'); return; }
@@ -338,33 +510,41 @@
       examId = uid('e');
       state.exams.push({
         id: examId, date: val('et-ex-date') || today(), name: name,
-        subject: val('et-ex-subject') || '其他', score: Number(score), full: Number(full),
+        subject: subjectCn, score: Number(score), full: Number(full),
         classAvg: val('et-ex-avg') === '' ? '' : Number(val('et-ex-avg')), note: val('et-ex-note')
       });
     }
+    /* 提交即自动整理错题：按科目写入错题本，知识点作为举一反三的依据，同题干自动去重 */
+    var wbAdded = wrongs.length ? pushWrongs(wrongs, subjectCn, name) : 0;
     if (hasPaper) {
       state.papers.push({
         id: uid('p'), date: val('et-ex-date') || today(), name: name,
-        subject: val('et-ex-subject') || '其他', examId: examId,
-        note: val('et-ex-note'), images: imgs, wrongs: wrongs
+        subject: subjectCn, examId: examId,
+        note: val('et-ex-note'), images: imgs, wrongs: wrongs, wbAdded: wbAdded
       });
     }
     if (!save()) { try { state = JSON.parse(snapshot); } catch (e) {} return; }
     pendingImages = [];
+    draftWrongs = null; draftForm = null; skipCapture = true;
     render();
     toast('已保存 ' + (hasScore ? '成绩' : '') + (hasScore && hasPaper ? ' + ' : '') +
-      (hasPaper ? '试卷（' + wrongs.length + ' 道错题）' : '') + '，去「趋势分析」看看变化');
+      (hasPaper ? '试卷（' + wrongs.length + ' 道错题）' : '') +
+      (wrongs.length ? '；' + (wbAdded ? '其中 ' + wbAdded + ' 道已自动整理进错题本（' + subjectCn + '）' : '错题本里已收录过，未重复添加') : '') +
+      '，去「趋势分析」看看变化');
   }
+  /* 旧试卷补录：新提交的试卷不需要再点这个 */
   function toWrongBook() {
     var list = [];
     state.papers.forEach(function (p) {
-      (p.wrongs || []).forEach(function (w) { list.push({ q: w.q, answer: w.answer, topic: w.topic || '试卷错题' }); });
+      (p.wrongs || []).forEach(function (w) {
+        list.push({ q: w.q, answer: w.answer || '', topic: w.topic || (p.subject + ' · 试卷错题'), subject: subjectKey(p.subject) });
+      });
     });
     if (!list.length) { toast('还没有录入错题'); return; }
     try {
       if (typeof window.addWrongItems === 'function') { window.addWrongItems(list, false); return; }
     } catch (e) {}
-    toast('错题本接口不可用');
+    toast('错题本接口不可用，刷新一下再试');
   }
   /* 点趋势图上的分数 → 这次考试是哪个单元、对应哪份试卷 */
   function showExam(id) {

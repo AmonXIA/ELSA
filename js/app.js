@@ -5030,8 +5030,19 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v91 重复入口去重：顶部只留工具、太阳花作唯一主菜单、外圈按模块自动去重'
+  var BUILD_TAG = '2026-12-27 v92 试卷提交自动整理错题：照片AI识别回填 + 按科目自动入错题本去重'
   window.__BUILD_TAG = BUILD_TAG;
+
+  /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====
+     app.js 本身是 IIFE，wrongBook 是顶层 let，不挂在 window 上；
+     模块必须通过这些函数写入，不能直接读写 window.wrongBook。 */
+  window.addWrongItems = addWrongItems;
+  window.getWrongBook = getWrongBook;
+  window.renderWrongBook = renderWrongBook;
+  window.updateWrongBadge = updateWrongBadge;
+  window.aiCfg = aiCfg;
+  window.aiEndpoint = aiEndpoint;
+  window.openAiSettings = openAiSettings;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====
   // ===== AI 批改：结论块只保留一份，重复批改不会叠加 =====

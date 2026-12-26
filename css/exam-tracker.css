@@ -86,6 +86,14 @@
 .et-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .et-thumb { width: 76px; height: 76px; object-fit: cover; border: 2px solid #ecd9b4; border-radius: 12px; background: #fff; }
 .et-file-input { font-size: 12px; font-weight: 700; color: #8a7659; }
+.et-btn:disabled { opacity: .6; cursor: wait; transform: none; }
+.et-ai-status {
+  display: none; margin-top: 10px; padding: 9px 12px;
+  background: #f3f9ee; border: 2px dashed #b8d6a0; border-radius: 12px;
+  font-size: 12px; font-weight: 800; color: #5c7d43; line-height: 1.6;
+}
+.et-ai-status.show { display: block; }
+.et-ai-status.bad { background: #fff3ec; border-color: #eab99f; color: #a45b42; }
 .et-wrong-row {
   display: grid; grid-template-columns: 2fr 1.1fr 1.1fr 1.1fr auto; gap: 7px; align-items: center;
   margin-bottom: 7px;
