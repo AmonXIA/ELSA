@@ -1,5 +1,6 @@
 /* ==========================================================
-   v64 · 考试成绩 / 试卷错题 / 趋势分析
+   v65 · 考试成绩 / 试卷错题 / 趋势分析
+   - 趋势图的分数点可点击下钻：本次考试信息 + 关联的单元试卷 / 照片 / 错题
    - 「成绩提交」与「试卷提交」合并成一个功能：一次填完成绩 + 试卷照片 + 错题自动关联
    - 只填得分 → 仅记成绩；只传照片/录错题 → 仅存试卷；两者都有 → 一次生成并关联
    - 趋势分析：得分率折线、班均对比、薄弱知识点、错题清单
@@ -162,14 +163,19 @@
     }
     var pts = list.map(function (x, i) { return px(i).toFixed(1) + ',' + py(rate(x)).toFixed(1); }).join(' ');
     s += '<polyline points="' + pts + '" fill="none" stroke="#e8a13c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>';
+    /* 每个分数点可点：查看这次考试对应的单元试卷、照片与错题 */
     list.forEach(function (x, i) {
-      var cx = px(i), cy = py(rate(x));
-      s += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="6" fill="#fffdf5" stroke="#e8a13c" stroke-width="3"/>';
-      s += '<text x="' + cx.toFixed(1) + '" y="' + (cy - 12).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="900" fill="#b4575f">' + rate(x) + '%</text>';
+      var cx = px(i).toFixed(1), cy = py(rate(x)).toFixed(1);
+      s += '<g class="et-point" data-exam="' + esc(x.id) + '" tabindex="0" role="button" ' +
+        'aria-label="' + esc(x.date + ' ' + x.name + ' ' + rate(x) + '%，点击查看试卷') + '">';
+      s += '<circle class="et-hit" cx="' + cx + '" cy="' + cy + '" r="16" fill="transparent"/>';
+      s += '<circle class="et-dot" cx="' + cx + '" cy="' + cy + '" r="6" fill="#fffdf5" stroke="#e8a13c" stroke-width="3"/>';
+      s += '<text x="' + cx + '" y="' + (cy - 12) + '" text-anchor="middle" font-size="11" font-weight="900" fill="#b4575f">' + rate(x) + '%</text>';
       if (n <= 10 || i % 2 === 0) {
-        s += '<text x="' + cx.toFixed(1) + '" y="' + (T + ih + 20) + '" text-anchor="middle" font-size="10" font-weight="800" fill="#8a7659">' + esc(String(x.date).slice(5)) + '</text>';
-        s += '<text x="' + cx.toFixed(1) + '" y="' + (T + ih + 34) + '" text-anchor="middle" font-size="9" font-weight="700" fill="#a08453">' + esc(String(x.subject).slice(0, 3)) + '</text>';
+        s += '<text x="' + cx + '" y="' + (T + ih + 20) + '" text-anchor="middle" font-size="10" font-weight="800" fill="#8a7659">' + esc(String(x.date).slice(5)) + '</text>';
+        s += '<text x="' + cx + '" y="' + (T + ih + 34) + '" text-anchor="middle" font-size="9" font-weight="700" fill="#a08453">' + esc(String(x.subject).slice(0, 3)) + '</text>';
       }
+      s += '</g>';
     });
     return s + '</svg>';
   }
@@ -217,7 +223,8 @@
         kpi(min + '~' + max + '%', '最低 / 最高') + kpi(wrongs.length, '累计错题') +
       '</div>' +
       '<div class="et-card"><h3>📈 得分率趋势 <em>' + esc(filterSubject === 'all' ? '全部科目' : filterSubject) + '</em></h3>' +
-      '<div class="et-chart-wrap">' + chartSvg(list) + '</div>' + legend + '</div>' +
+      '<div class="et-chart-wrap">' + chartSvg(list) + '</div>' + legend +
+      '<div class="et-hint">👆 点图上的分数圆点（或百分比），就能看这次考试是哪个单元、对应哪份试卷、照片和错题。</div></div>' +
       '<div class="et-card"><h3>🎯 薄弱知识点 Top 6 <em>来自试卷错题标注</em></h3><div class="et-bars">' + bars + '</div></div>' +
       '<div class="et-card"><h3>📕 错题清单 <em>共 ' + wrongs.length + ' 道</em></h3>' + wrongRows +
       '<div class="et-actions"><button type="button" class="et-btn primary" data-act="to-wrongbook">📓 把这些错题加入错题本</button>' +
@@ -267,8 +274,9 @@
   }
   function val(id) { var x = document.getElementById(id); return x ? String(x.value || '').trim() : ''; }
   function onClick(e) {
-    var t = e.target.closest ? e.target.closest('[data-act],[data-tab],[data-del-exam],[data-del-paper],[data-view-paper],[data-remove-wrong-row]') : null;
+    var t = e.target.closest ? e.target.closest('[data-act],[data-tab],[data-exam],[data-del-exam],[data-del-paper],[data-view-paper],[data-remove-wrong-row]') : null;
     if (!t) return;
+    if (t.hasAttribute('data-exam')) { showExam(t.getAttribute('data-exam')); return; }
     if (t.hasAttribute('data-tab')) {
       var nt = t.getAttribute('data-tab');
       tab = (nt === 'score' || nt === 'paper') ? 'submit' : nt;   // 兼容旧的 score / paper 入口
@@ -356,6 +364,39 @@
     } catch (e) {}
     toast('错题本接口不可用');
   }
+  /* 点趋势图上的分数 → 这次考试是哪个单元、对应哪份试卷 */
+  function showExam(id) {
+    var x = state.exams.filter(function (a) { return a.id === id; })[0];
+    if (!x) return;
+    var mine = state.papers.filter(function (p) { return p.examId === id; });
+    function paperRow(p, attr) {
+      var imgs = (p.images || []).length, w = (p.wrongs || []).length;
+      return '<div class="et-row">' +
+        (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + p.images[0] + '" alt="试卷缩略图">' : '<span class="et-tag">📄</span>') +
+        '<span class="et-main">' + esc(p.name) + '</span>' +
+        '<span class="et-sub">' + esc(p.date) + ' · ' + esc(p.subject) + ' · ' + imgs + ' 页 · ' + w + ' 道错题' +
+        (p.note ? ' · ' + esc(p.note) : '') + '</span>' +
+        '<button type="button" class="et-btn ghost" ' + attr + '="' + esc(p.id) + '">查看试卷</button></div>';
+    }
+    var mineHtml = mine.length ? mine.map(function (p) { return paperRow(p, 'data-lb-paper'); }).join('')
+      : '<div class="et-empty">这次考试没有关联试卷；在「成绩 / 试卷提交」里把成绩和试卷一次提交就会自动关联</div>';
+    var near = state.papers.filter(function (p) {
+      return !p.examId && (p.date === x.date || p.subject === x.subject);
+    }).slice(0, 4);
+    var nearHtml = near.length ? '<h3 style="margin-top:14px">🗂 未关联的候选试卷（同日期 / 同科目）</h3><div class="et-list">' +
+      near.map(function (p) { return paperRow(p, 'data-lb-paper'); }).join('') + '</div>' : '';
+    document.getElementById('et-lightbox-inner').innerHTML =
+      '<h3>' + esc(x.name) + ' <button type="button" class="et-close" data-lb="close" style="float:right">✕ 关闭</button></h3>' +
+      '<div class="et-sub" style="margin-bottom:10px">' + esc(x.date) + ' · ' + esc(x.subject) + ' · ' +
+      esc(x.score) + '/' + esc(x.full) + ' 分' +
+      (x.classAvg !== '' && x.classAvg !== undefined && x.classAvg !== null ? ' · 班均 ' + esc(x.classAvg) : '') +
+      (x.note ? ' · ' + esc(x.note) : '') + '</div>' +
+      '<div class="et-kpis">' + kpi(rate(x) + '%', '得分率') + kpi(esc(x.score) + '/' + esc(x.full), '得分') +
+      kpi((x.classAvg === '' || x.classAvg === undefined || x.classAvg === null ? '—' : esc(x.classAvg)), '班级均分') + '</div>' +
+      '<h3 style="margin-top:14px">📄 本次单元试卷 <em>共 ' + mine.length + ' 份</em></h3>' +
+      '<div class="et-list">' + mineHtml + '</div>' + nearHtml;
+    document.getElementById('et-lightbox').classList.add('show');
+  }
   function showPaper(id) {
     var p = state.papers.filter(function (x) { return x.id === id; })[0];
     if (!p) return;
@@ -366,16 +407,20 @@
         esc(w.topic || '未标注知识点') + (w.reason ? ' · ' + esc(w.reason) : '') +
         (w.answer ? ' · 正解 ' + esc(w.answer) : '') + '</span></div>';
     }).join('') : '<div class="et-empty">这份试卷还没有录入错题</div>';
+    var back = p.examId ? '<button type="button" class="et-btn ghost" data-lb-exam="' + esc(p.examId) + '" style="float:right;margin-right:8px">← 返回考试详情</button>' : '';
     document.getElementById('et-lightbox-inner').innerHTML =
-      '<h3>' + esc(p.name) + ' <button type="button" class="et-close" data-lb="close" style="float:right">✕ 关闭</button></h3>' +
+      '<h3>' + esc(p.name) + back + ' <button type="button" class="et-close" data-lb="close" style="float:right">✕ 关闭</button></h3>' +
       '<div class="et-sub" style="margin-bottom:10px">' + esc(p.date) + ' · ' + esc(p.subject) +
       ' · ' + (p.images || []).length + ' 页 · ' + (p.wrongs || []).length + ' 道错题' + (p.note ? ' · ' + esc(p.note) : '') + '</div>' +
       imgs + '<h3 style="margin-top:14px">📕 本卷错题</h3><div class="et-list">' + ws + '</div>';
     document.getElementById('et-lightbox').classList.add('show');
   }
   function onLightboxClick(e) {
-    var t = e.target.closest ? e.target.closest('[data-lb]') : null;
-    if (t && t.getAttribute('data-lb') === 'close') document.getElementById('et-lightbox').classList.remove('show');
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-lb-paper],[data-lb-exam]') : null;
+    if (!t) return;
+    if (t.getAttribute('data-lb') === 'close') { document.getElementById('et-lightbox').classList.remove('show'); return; }
+    if (t.hasAttribute('data-lb-paper')) { showPaper(t.getAttribute('data-lb-paper')); return; }
+    if (t.hasAttribute('data-lb-exam')) showExam(t.getAttribute('data-lb-exam'));
   }
   function open(tabName) {
     ensure(); bind(); load();

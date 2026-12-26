@@ -4933,7 +4933,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v64 成绩与试卷合并为一次提交，趋势分析独立'
+  var BUILD_TAG = '2026-12-26 v65 趋势图分数点可下钻到对应单元试卷'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

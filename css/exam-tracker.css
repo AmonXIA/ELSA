@@ -101,6 +101,13 @@
 .et-kpi span { font-size: 12px; font-weight: 800; color: #8a7659; }
 .et-chart-wrap { background: #fffdf5; border: 2px dashed #e3c894; border-radius: 16px; padding: 10px; overflow-x: auto; }
 .et-chart { width: 100%; min-width: 520px; height: auto; display: block; }
+/* 趋势图上的分数点：可点击查看本次考试的单元试卷 */
+.et-point { cursor: pointer; outline: none; }
+.et-point .et-hit { pointer-events: all; }
+.et-point text { user-select: none; }
+.et-point:hover .et-dot, .et-point:focus .et-dot { stroke: #d1575f; stroke-width: 4; fill: #fff3cf; }
+.et-point:hover text, .et-point:focus text { fill: #d1575f; }
+.et-lightbox-inner .et-kpis { margin: 10px 0 14px; }
 .et-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; font-weight: 800; color: #8a7659; margin-top: 8px; }
 .et-legend i { display: inline-block; width: 18px; height: 4px; border-radius: 4px; vertical-align: middle; margin-right: 5px; }
 .et-bars { display: flex; flex-direction: column; gap: 8px; }
