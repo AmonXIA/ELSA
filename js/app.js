@@ -557,7 +557,7 @@
       aiPost(c, [{ type: 'text', text: '仅回答：正常' }, { type: 'image_url', image_url: { url: (function () { const q = document.createElement('canvas'); q.width = 32; q.height = 32; const g = q.getContext('2d'); g.fillStyle = '#e02020'; g.fillRect(0, 0, 32, 32); return q.toDataURL('image/png'); })() } }]).then(function (t) {
         out.textContent = '✅ 连接正常，模型回复：' + t;
       }).catch(function (e) {
-        out.textContent = '❌ ' + e.message + (/image|vision|content|400|model|multimodal/i.test(String(e.message)) ? '　👉 多半是这个模型不支持图片：请换成支持视觉的模型（如 gpt-4o-mini、qwen-vl-max、glm-4v、doubao-vision）。' : '');
+        out.textContent = '❌ ' + e.message + ((/image|vision|content|400|model|multimodal/i.test(String(e.message)) && !/402|余额不足/.test(String(e.message))) ? '　👉 多半是这个模型不支持图片：请换成支持视觉的模型（如 gpt-4o-mini、qwen-vl-max、glm-4v、doubao-vision）。' : '');
       });
     });
     return m;
@@ -622,6 +622,7 @@
           let msg = '';
           if (data && data.error) msg = data.error.message || JSON.stringify(data.error);
           else msg = raw.slice(0, 200);
+          if (res.status === 402 || /balance is insufficient/i.test(raw)) msg = '硅基流动账户余额不足，请到 cloud.siliconflow.cn 充值或领取代金券。原始返回：' + msg;
           throw new Error('接口返回 HTTP ' + res.status + '：' + msg + '（请求地址：' + url + '）');
         }
         let t = '';
@@ -4937,7 +4938,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v69 硅基流动接口已代配置：拍题识图 / 豆包感童声朗读 / 在线听写'
+  var BUILD_TAG = '2026-12-26 v70 余额不足提示改友好：明确指向充值 / 代金券'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

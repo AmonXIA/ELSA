@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=69';
+  var FACE = './assets/fox-teacher.png?v=70';
   var FOCUS_SEC = 45 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -133,6 +133,7 @@
   }
   function failHint(err) {
     var e = String(err || '');
+    if (/402|balance is insufficient|余额不足/i.test(e)) return '硅基流动账户余额不足：去 cloud.siliconflow.cn 充值，或在活动中心领 16 元代金券（充值后这里不用改）';
     if (/404|not.?found|HTTP 404/i.test(e)) return '这个服务没有 /audio/speech，在 ⚙️ 里换「硅基流动 CosyVoice2」或「微软晓晓」音色方案';
     if (/401|403|invalid.*key|unauthor/i.test(e)) return '语音服务的 Key 不对或没权限，检查 ⚙️ 的「语音服务 Key」';
     if (/Failed to fetch|NetworkError|CORS|Load failed/i.test(e)) return '浏览器跨域被拦（CORS），该服务需允许网页直连，或改用自建音色代理';
@@ -850,6 +851,9 @@
     }
     if (!res.ok) {
       var rawErr = await res.text().catch(function () { return ''; });
+      if (res.status === 402 || /balance is insufficient/i.test(rawErr)) {
+        throw new Error('硅基流动账户余额不足（HTTP 402）：请到 cloud.siliconflow.cn 充值，或在活动中心领 16 元代金券；充值后无需改设置');
+      }
       throw new Error('接口返回 HTTP ' + res.status + '：' + rawErr.slice(0, 220));
     }
     if (!res.body || !res.body.getReader) {
