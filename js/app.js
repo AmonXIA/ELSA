@@ -1485,8 +1485,25 @@
       const w = Math.max(1, Math.round(cv.clientWidth));
       const h = Math.max(1, Math.round(cv.clientHeight));
       if (cv.width !== w * dpr || cv.height !== h * dpr) {
+        /* 尺寸变化会清空画布：先把已有墨迹复制到临时画布，设好新尺寸再贴回来，
+           避免布局刷新或误触把已经写好的草稿整片抹掉。 */
+        var keep = null;
+        try {
+          if (cv.width > 8 && cv.height > 8 && cv._inked) {
+            keep = document.createElement('canvas');
+            keep.width = cv.width; keep.height = cv.height;
+            keep.getContext('2d').drawImage(cv, 0, 0);
+          }
+        } catch (_) {}
         cv.width = w * dpr; cv.height = h * dpr;
-        cv._inked = false; cv._ink = null;   // 尺寸变化会清空画布
+        if (keep) {
+          var kc = cv.getContext('2d');
+          kc.save();
+          kc.setTransform(1, 0, 0, 1, 0, 0);
+          kc.globalCompositeOperation = 'source-over';
+          kc.drawImage(keep, 0, 0, keep.width, keep.height, 0, 0, cv.width, cv.height);
+          kc.restore();
+        }
       }
       ctx = cv.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1512,8 +1529,17 @@
       e.stopPropagation();
       if (e.cancelable) e.preventDefault();
     }
+    /* Apple Pencil 悬停时 iPad Safari 会持续发 pointermove / pointerdown，
+       但 buttons=0 且 pressure=0：这些都不是落笔，必须全部忽略。
+       否则笔尖还没碰到屏幕就会在草稿上点出一个点、甚至把已有笔迹清掉。 */
+    function isContact(e) {
+      if (e.pointerType === 'touch') return false;
+      if (e.isPrimary === false) return false;
+      if (typeof e.buttons === 'number' && e.buttons > 0) return true;
+      return typeof e.pressure === 'number' && e.pressure > 0;
+    }
     cv.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'touch') return;   // æ‰‹æŒ‡ä¸ç”»ï¼Œåªè®¤ Apple Pencil
+      if (!isContact(e)) return;   // 手指不画，只认真正落下的 Apple Pencil
       isolate(e); ensure();
       if (!ctx) return;
       cv._drawing = true;
@@ -1526,8 +1552,9 @@
       try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     });
     cv.addEventListener('pointermove', function (e) {
-      if (e.pointerType === 'touch') return;
       if (!drawing) return;
+      /* 笔尖抬起来后继续收到的悬停移动：结束这一笔，绝不连线、也不改画布 */
+      if (!isContact(e)) { end(); return; }
       isolate(e); ensure();
       if (!ctx) return;
       const p = pos(e);
@@ -4294,7 +4321,134 @@ function reciteBodyHTML(cfg) {
     if (!c) return;
     c.querySelectorAll('.mod-body').forEach(function (b) { b.classList.toggle('show-ans', open); });
   }
-  /* ===== 悬浮「按组批改」菜单 ===== */
+  /* ===== 按题批改：每一题都能单独判，不牵动其它题、不写打卡/成绩 ===== */
+  function parseGi(gi) {
+    if (gi == null) return null;
+    const m = String(gi).match(/^(.*)-(\d+)$/);
+    if (m) return { gid: m[1], i: +m[2] };
+    if (/^\d+$/.test(String(gi))) return { gid: '', i: +gi };
+    return null;
+  }
+  function singleInput(card) {
+    const sel = card.querySelector('.mc-opt.sel');
+    if (sel) return { type: 'mc', text: String(sel.textContent || '').trim() };
+    const one = card.querySelector('.sm-input, .ph-input, .paper-inline, .g-input, .ans-input, .think-input');
+    if (one) return { type: 'text', text: String(one.value || '') };
+    const many = card.querySelectorAll('.vmk, input.ans-input');
+    if (many.length) return { type: 'text', text: Array.from(many).map(function (x) { return x.value || ''; }).join(' ') };
+    return { type: 'none', text: '' };
+  }
+  function singleInfo(card) {
+    const g = parseGi(card.getAttribute('data-gi'));
+    const d = card.getAttribute('data-i');
+    const i = g ? g.i : (d != null ? +d : -1);
+    if (isNaN(i) || i < 0) return null;
+    const gid = g ? g.gid : '';
+    const type = card.getAttribute('data-type') || '';
+    if (gid && shawnKeys[gid]) {
+      const k = shawnKeys[gid][i];
+      const reg = GENERIC_REG[gid];
+      return { key: k, ans: reg && reg.items[i] ? reg.items[i].a : '', title: reg && reg.title, typeId: gid };
+    }
+    if (gid && engSecItems[gid]) {
+      const it = engSecItems[gid][i];
+      if (!it) return null;
+      return { ans: it.ans, options: !!it.options, title: (GENERIC_REG[gid] || {}).title, typeId: gid };
+    }
+    if (gid && /^p\d+$/.test(gid)) {
+      const sec = (PAPER || []).filter(function (s) { return s.id === gid; })[0];
+      const it = sec && sec.items[i];
+      if (it) return { ans: it.a, options: !!it.options, numeric: !it.options, title: sec.title, typeId: gid };
+    }
+    if (card.closest('#page-calc') && currentCalc[type]) {
+      const pr = currentCalc[type][i];
+      if (pr) return { key: pr.key, ans: (pr.key || [])[0], numeric: true, title: type, typeId: type };
+    }
+    if (card.classList.contains('think-item') && thinkKeys[type]) {
+      const k = thinkKeys[type][i];
+      if (k) return k.type === 'num'
+        ? { key: k.key, numeric: true, title: type, typeId: type }
+        : { ans: k.key, mc: true, title: type, typeId: type };
+    }
+    if (curGeneric && card.closest('#module-content')) {
+      const it = curGeneric.items[i];
+      if (it) return { key: it.key, ans: it.ans, options: !!it.options, kind: curGeneric.cfg.kind,
+        title: curGeneric.cfg.name, typeId: curGeneric.cfg.id };
+    }
+    const reg = GENERIC_REG[type];
+    if (reg && reg.items[i]) return { ans: reg.items[i].a, title: reg.title, typeId: type };
+    return null;
+  }
+  function gradeSingleCard(card) {
+    const info = singleInfo(card);
+    const inp = singleInput(card);
+    if (!info || inp.type === 'none' || (inp.type === 'text' && !inp.text.trim())) {
+      toast('这一题还没作答，先写答案再点「批改本题」'); return null;
+    }
+    let ok = false;
+    if (inp.type === 'mc' || info.mc) ok = gradeText(inp.text, info.ans);
+    else if (info.key) ok = gradeOne(inp.text, Array.isArray(info.key) ? info.key : [info.key]);
+    else if (info.options) ok = String(inp.text) === String(info.ans);
+    else if (info.numeric || info.kind === 'practice') ok = gradeOne(inp.text, [info.ans]);
+    else ok = gradeText(inp.text, info.ans);
+    card.classList.remove('right', 'wrong');
+    card.classList.add(ok ? 'right' : 'wrong');
+    const mk = card.querySelector('.mark'); if (mk) mk.textContent = ok ? '✓' : '✗';
+    const r = card.querySelector('.reveal');
+    if (r && !ok) { r.style.display = 'block'; try { addAiVerdict(r, card); } catch (e) {} }
+    toast(ok ? '✅ 本题答对了' : '❌ 本题答错了，已展开答案与讲解入口');
+    return ok;
+  }
+  /* 每道题补一个「批改本题」按钮；题目由多处动态渲染，用观察者兜底 */
+  function injectQuestionGrade() {
+    document.querySelectorAll('.calc-item, .think-item, .paper-item, .vcol').forEach(function (card) {
+      if (card.dataset.qg) return;
+      card.dataset.qg = '1';
+      const host = card.querySelector('.calc-main') || card;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'q-grade-btn'; b.textContent = '✔ 批改本题';
+      const anchor = host.querySelector('.add-wrong');
+      if (anchor && anchor.parentNode === host) host.insertBefore(b, anchor.nextSibling);
+      else host.appendChild(b);
+    });
+    /* 每个分组的工具栏也补一个「按题批改」入口，避免只能整组批改 */
+    document.querySelectorAll('.mod-toolbar button, #module-toolbar button').forEach(function (btn) {
+      if (!/批改本组/.test(btn.textContent) || btn.dataset.qgbar) return;
+      btn.dataset.qgbar = '1';
+      btn.title = '整组批改会记录打卡与成绩；按题批改请点每道题的「✔ 批改本题」';
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'qg-group-btn'; b.textContent = '✔ 按题批改';
+      b.onclick = function (ev) {
+        ev.stopPropagation();
+        let host = btn.closest('section');
+        if (!host) host = btn.closest('#module-content') || btn.closest('.page') || document.getElementById('module-content');
+        const btns = host ? host.querySelectorAll('.q-grade-btn') : [];
+        if (!btns.length) { toast('这一组还没有题目'); return; }
+        btns.forEach(function (x) { x.classList.add('qg-hint'); setTimeout(function () { x.classList.remove('qg-hint'); }, 2400); });
+        btns[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toast('已定位到本组题目，点每题的「✔ 批改本题」单独批改');
+      };
+      btn.parentNode.insertBefore(b, btn.nextSibling);
+    });
+  }
+  var qgTimer = null;
+  function scheduleQuestionGrade() {
+    if (qgTimer) return;
+    qgTimer = setTimeout(function () { qgTimer = null; injectQuestionGrade(); }, 0);
+  }
+  new MutationObserver(function (list) {
+    for (let k = 0; k < list.length; k++) if (list[k].addedNodes.length) { scheduleQuestionGrade(); return; }
+  }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', function (e) {
+    const b = e.target && e.target.closest ? e.target.closest('.q-grade-btn') : null;
+    if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    const card = b.closest('.calc-item, .think-item, .paper-item, .vcol');
+    if (card) gradeSingleCard(card);
+  });
+  scheduleQuestionGrade();
+
+  /* ===== 悬浮「按题批改」菜单（分组列表 → 单题列表） ===== */
   function ggCtx() {
     if (!curGeneric) return null;
     const kind = curGeneric.cfg.kind;
@@ -4352,12 +4506,73 @@ function reciteBodyHTML(cfg) {
     });
     return best;
   }
+  var ggQ = '';
   function ggSync() {
     const btn = document.getElementById('gg-btn');
     if (!btn) return;
     const on = !!ggCtx();
     btn.style.display = on ? '' : 'none';
-    if (!on) toggleGradeMenu(false);
+    if (!on) { ggQ = ''; toggleGradeMenu(false); }
+  }
+  function ggQuestions(gid) {
+    const sec = document.getElementById(gid);
+    if (!sec) return [];
+    return Array.from(sec.querySelectorAll('.calc-item[data-gi]')).map(function (card, i) {
+      const q = card.querySelector('.q, .q-text');
+      let label = q ? q.textContent.replace(/\s+/g, ' ').trim() : '';
+      if (!label) label = '第 ' + (i + 1) + ' 题';
+      const mk = card.querySelector('.mark');
+      return { gi: card.getAttribute('data-gi'), card: card,
+        label: (i + 1) + '. ' + label.slice(0, 30) + (label.length > 30 ? '…' : ''),
+        mark: mk ? mk.textContent.trim() : '' };
+    });
+  }
+  function renderGradeGroups() {
+    const p = document.getElementById('gg-panel');
+    const list = ggGroups();
+    if (!list.length) { toast('这个页面没有可批改的分组'); return false; }
+    const cur = ggCurrent(list);
+    let html = '<div class="gg-head"><span>&#10004; 按题批改 · 先选分组</span><button type="button" onclick="toggleGradeMenu(false)">关闭</button></div>';
+    html += '<div class="gg-tip">点「按题」逐题批改；也可以直接点题目卡片里的「✔ 批改本题」。整组批改仍保留，用于记录打卡与成绩。</div>';
+    list.forEach(function (g) {
+      const sc = (document.getElementById(g.gid + '-score') || {}).textContent || '';
+      const isCur = cur && cur.gid === g.gid;
+      html += '<div class="gg-row' + (isCur ? ' cur' : '') + '">' +
+        '<span class="gg-name">' + (isCur ? '<em>当前</em> ' : '') + escapeHtml(g.name) +
+        (sc ? ' <span class="gg-score">' + escapeHtml(sc) + '</span>' : '') + '</span>' +
+        '<button type="button" class="pri" onclick="ggOpenQuestions(\'' + g.gid + '\')">&#10004; 按题</button>' +
+        '<button type="button" onclick="ggGrade(\'' + g.prefix + '\',\'' + g.tid + '\')">整组</button>';
+      if (g.prefix !== 'eng') html += '<button type="button" onclick="ggDraft(\'' + g.prefix + '\',\'' + g.tid + '\')">&#128269; 草稿</button>';
+      html += '</div>';
+    });
+    p.innerHTML = html;
+    return true;
+  }
+  function renderGradeQuestions(gid) {
+    const p = document.getElementById('gg-panel');
+    const qs = ggQuestions(gid);
+    if (!qs.length) { ggQ = ''; return renderGradeGroups(); }
+    const g = ggGroups().filter(function (x) { return x.gid === gid; })[0];
+    let html = '<div class="gg-head"><span>&#10004; ' + escapeHtml((g && g.name) || gid) + ' · 按题批改</span>' +
+      '<button type="button" onclick="ggBackGroups()">← 分组</button></div>';
+    html += '<div class="gg-tip">只批改你点的那一题，不影响其它题，也不记录打卡。</div>';
+    qs.forEach(function (q) {
+      html += '<div class="gg-row' + (q.mark ? ' cur' : '') + '">' +
+        '<span class="gg-name">' + escapeHtml(q.label) +
+        (q.mark ? ' <span class="gg-score">' + escapeHtml(q.mark) + '</span>' : '') + '</span>' +
+        '<button type="button" class="pri" onclick="ggGradeOne(\'' + q.gi + '\')">&#10004; 批改</button></div>';
+    });
+    p.innerHTML = html;
+    return true;
+  }
+  function ggOpenQuestions(gid) { ggQ = gid; renderGradeQuestions(gid); }
+  function ggBackGroups() { ggQ = ''; renderGradeGroups(); }
+  function ggGradeOne(gi) {
+    const card = document.querySelector('.calc-item[data-gi="' + gi + '"]');
+    if (!card) return;
+    gradeSingleCard(card);
+    if (card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (ggQ) renderGradeQuestions(ggQ);
   }
   function toggleGradeMenu(force) {
     const p = document.getElementById('gg-panel'), btn = document.getElementById('gg-btn');
@@ -4368,21 +4583,7 @@ function reciteBodyHTML(cfg) {
       btn.classList.remove('on');
       return;
     }
-    const list = ggGroups();
-    if (!list.length) { toast('这个页面没有可批改的分组'); return; }
-    const cur = ggCurrent(list);
-    let html = '<div class="gg-head"><span>&#10004; 按组批改</span><button type="button" onclick="toggleGradeMenu(false)">关闭</button></div>';
-    list.forEach(function (g) {
-      const sc = (document.getElementById(g.gid + '-score') || {}).textContent || '';
-      const isCur = cur && cur.gid === g.gid;
-      html += '<div class="gg-row' + (isCur ? ' cur' : '') + '">' +
-        '<span class="gg-name">' + (isCur ? '<em>当前</em> ' : '') + escapeHtml(g.name) +
-        (sc ? ' <span class="gg-score">' + escapeHtml(sc) + '</span>' : '') + '</span>' +
-        '<button type="button" class="' + (isCur ? 'pri' : '') + '" onclick="ggGrade(\'' + g.prefix + '\',\'' + g.tid + '\')">&#10004; 批改</button>';
-      if (g.prefix !== 'eng') html += '<button type="button" onclick="ggDraft(\'' + g.prefix + '\',\'' + g.tid + '\')">&#128269; 草稿</button>';
-      html += '</div>';
-    });
-    p.innerHTML = html;
+    if (ggQ) renderGradeQuestions(ggQ); else renderGradeGroups();
     p.classList.add('open');
     btn.classList.add('on');
   }
@@ -4681,7 +4882,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v53 音色来源可选·在线音色方案不再被本机婷婷顶掉'
+  var BUILD_TAG = '2026-12-26 v54 Apple Pencil 悬停不落笔·全部分组支持按题批改·地图卡通形象固定'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

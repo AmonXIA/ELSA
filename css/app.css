@@ -1055,6 +1055,17 @@ body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width
     box-shadow: 0 14px 34px rgba(35, 50, 75, .22); padding: 8px; display: none;
   }
   .gg-panel.open { display: block; }
+  .gg-tip { padding: 2px 6px 8px; font-size: 11.5px; line-height: 1.6; color: #7d8b9e; }
+  /* 按题批改：每题卡片里跟「＋错题本」并排的小按钮 */
+  .q-grade-btn { display: inline-block; margin: 6px 0 0 6px; border: 1px solid #bfe3c4; background: #f2fbf3; color: #2f8a48; border-radius: 999px; padding: 1px 10px; font-size: 11px; line-height: 1.7; cursor: pointer; vertical-align: middle; white-space: nowrap; font-weight: 700; }
+  .q-grade-btn:hover { background: #dff3e2; }
+  .q-grade-btn:active { transform: translateY(1px); }
+  body.theme-shawn .q-grade-btn { border-color: #cfe0f2; background: #f3f9ff; color: #2f6ba8; }
+  body.theme-shawn .q-grade-btn:hover { background: #e2f0fd; }
+  .q-grade-btn.qg-hint { outline: 3px solid #ffc800; outline-offset: 2px; background: #fff6d6; }
+  .qg-group-btn { border: 1px solid #bfe3c4; background: #f2fbf3; color: #2f8a48; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .qg-group-btn:hover { background: #dff3e2; }
+  body.theme-shawn .qg-group-btn { border-color: #cfe0f2; background: #f3f9ff; color: #2f6ba8; }
   .gg-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 8px; font-size: 14px; font-weight: 700; color: #33475f; }
   .gg-head button { border: 0; background: transparent; color: #8a97a8; font-size: 13px; cursor: pointer; }
   .gg-row { display: flex; align-items: center; gap: 6px; padding: 7px 6px; border-radius: 10px; }
