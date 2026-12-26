@@ -1,11 +1,11 @@
-/* ===== 小狐狸 AI 流式语音讲解 · 问答式答疑 · 45分钟逐题闯关 =====
+/* ===== 小狐狸 AI 流式语音讲解 · 问答式答疑 · 20分钟逐题闯关 =====
    依赖：复用 app.js 已有的 aiCfg / aiEndpoint / aiPost 设置与错题本存储，
    题库只读引用 data.js / app.js 的成熟题库，不改动任何题目数据。 */
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=71';
-  var FOCUS_SEC = 45 * 60;
+  var FACE = './assets/fox-teacher.png?v=77';
+  var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
     ttsMode: '', ttsBroken: false, ttsAudio: null,
@@ -122,7 +122,7 @@
     state.queue = []; state.speaking = false; state.ttsBroken = false;
     /* 每次重新朗读都按最新设置重新决定用在线还是本机，别把上一次的 online 状态带过来 */
     state.ttsMode = '';
-    sentBuf = ''; chunkBuf = '';
+    sentBuf = ''; chunkBuf = ''; ttsCache = []; speechStarted = false;
     try {
       if (state.ttsAudio) { state.ttsAudio.pause(); state.ttsAudio = null; }
       if ('speechSynthesis' in window) {
@@ -137,6 +137,7 @@
     if (/404|not.?found|HTTP 404/i.test(e)) return '这个服务没有 /audio/speech，在 ⚙️ 里换「硅基流动 CosyVoice2」或「微软晓晓」音色方案';
     if (/401|403|invalid.*key|unauthor/i.test(e)) return '语音服务的 Key 不对或没权限，检查 ⚙️ 的「语音服务 Key」';
     if (/Failed to fetch|NetworkError|CORS|Load failed/i.test(e)) return '浏览器跨域被拦（CORS），该服务需允许网页直连，或改用自建音色代理';
+    if (/NotAllowedError|play-blocked|audio-error/i.test(e)) return '浏览器拦住了自动播放：先点一下页面或右上角「语音开」，再重新提问即可';
     if (/no-start|synthesis-failed/i.test(e)) return '本机无中文音色，请在 ⚙️ 里选一个中文音色方案（硅基流动 / 微软晓晓），或给 Windows 装中文语音包';
     if (/no-config/i.test(e)) return '还没填语音服务 Key，在 ⚙️ 里补上（硅基流动的 Key 与聊天接口的 Key 不是同一个）';
     return '检查 ⚙️ 里的语音模型 / 音色名是否与该服务匹配';
@@ -150,7 +151,7 @@
       var hint = voicePref() === 'browser'
         ? '已设「只用本机语音包」：在 ⚙️ 里换一个本机音色，或把朗读音色来源改回在线音色'
         : failHint(err);
-      if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：' + hint + '，点「🔈 试听」可复测';
+      if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：' + hint;
     } catch (e) {}
   }
   /* 浏览器没装中文语音包时的兜底：复用「接口设置」里同一个 OpenAI 兼容服务的
@@ -190,28 +191,49 @@
     var c = ttsCfg();
     return !!(c.url && c.separate && !c.key && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(c.url));
   }
-  function onlineSpeak(text, cb) {
+  /* 在线音色：合成与播放解耦，播当前段时提前合成下一段，段间不再等一次网络往返 */
+  var ttsCache = [];
+  function ttsFetch(text) {
     var c = ttsCfg();
-    if (!c.url) { cb(false, 'no-config'); return; }
     var body = { model: c.model, input: text, voice: c.voice, response_format: 'mp3' };
     /* instructions 只有 gpt-4o-mini-tts 支持；硅基流动 / Edge-TTS 代理不认这个字段会 400 */
     if (c.instructions && /gpt-4o-mini-tts/i.test(c.model)) body.instructions = c.instructions;
     if (c.speed && c.speed !== 1) body.speed = c.speed;
-    fetch(ttsUrl(c.url), {
+    return fetch(ttsUrl(c.url), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (c.key || 'any') },
       body: JSON.stringify(body)
     }).then(function (res) {
       if (!res.ok) return res.text().then(function (raw) { throw new Error('HTTP ' + res.status + ' ' + String(raw).slice(0, 80)); });
       return res.blob();
-    }).then(function (blob) {
+    });
+  }
+  function prefetchSpeech(text) {
+    if (!text || !ttsAvailable()) return;
+    var gen = speechGen;
+    ttsFetch(text).then(function (blob) {
+      if (gen !== speechGen) return;
+      ttsCache.push({ text: text, blob: blob });
+      if (ttsCache.length > 4) ttsCache.shift();
+    }).catch(function () {});
+  }
+  function onlineSpeak(text, cb) {
+    var c = ttsCfg();
+    if (!c.url) { cb(false, 'no-config'); return; }
+    var cached = null;
+    for (var i = 0; i < ttsCache.length; i++) {
+      if (ttsCache[i].text === text) { cached = ttsCache[i].blob; ttsCache.splice(i, 1); break; }
+    }
+    function play(blob) {
       var a = new Audio(URL.createObjectURL(blob));
       state.ttsAudio = a;
       a.onended = function () { if (state.ttsAudio === a) state.ttsAudio = null; cb(true); };
       a.onerror = function () { cb(false, 'audio-error'); };
       var pr = a.play();
       if (pr && pr.catch) pr.catch(function (e) { cb(false, (e && e.name) || 'play-blocked'); });
-    }).catch(function (e) { cb(false, (e && e.message) || 'tts-failed'); });
+    }
+    if (cached) { play(cached); return; }
+    ttsFetch(text).then(play).catch(function (e) { cb(false, (e && e.message) || 'tts-failed'); });
   }
   function speakNext(attempt) {
     attempt = attempt || 0;
@@ -233,13 +255,13 @@
        即使本机有中文音色（婷婷）也不能顶掉用户在 ⚙️ 里选的音色方案 */
     if (!state.ttsMode && pref === 'online' && ttsAvailable()) {
       state.ttsMode = 'online';
-      setStatus('🔊 正在用「' + ttsCfg().voice + '」在线音色朗读…（⚙️ 接口设置里可换音色）');
+      setStatus('🔊 正在朗读…');
     }
     /* 本机没有中文音色时直接用在线自然音色：不再先试两次本地合成，
        否则会先静默 3.6 秒并甩出一句误导性的 no-start 报错 */
     if (!state.ttsMode && pref !== 'browser' && !pickZhVoice() && ttsAvailable()) {
       state.ttsMode = 'online';
-      setStatus('🔊 正在用在线中文音色朗读…（⚙️ 接口设置里可换音色）');
+      setStatus('🔊 正在朗读…');
     }
     if (state.ttsMode === 'online') {
       onlineSpeak(text, function (ok, err) {
@@ -253,6 +275,8 @@
         state.ttsBroken = false;
         speakNext(0);
       });
+      /* 当前段在合成/播放的同时，把下一段先合成好，避免段与段之间干等一次请求 */
+      if (state.queue.length) prefetchSpeech(state.queue[0]);
       return;
     }
     if (!('speechSynthesis' in window)) {
@@ -285,7 +309,7 @@
       } else if (pref !== 'browser' && ttsAvailable()) {
         state.ttsMode = 'online';
         state.queue.unshift(text);
-        setStatus('🔊 本机语音不可用，已切换在线音色朗读（/audio/speech）');
+        setStatus('🔊 已切换在线朗读');
       } else {
         state.ttsBroken = true; state.queue = [];
       }
@@ -306,27 +330,61 @@
   }
   /* 合并成 45 字以上的段落再合成：一句一次请求会让语调被切成一段一段，
      听起来特别「机器人」；成段合成才有真人的连贯停顿和语气。 */
-  var sentBuf = '', chunkBuf = '';
+  /* 结构化解答里有大量数学符号和分行，直接朗读会变成「念稿 / 念符号」。
+     按字符映射成口语（逐字符独立，流式 delta 被切断也不会错配），
+     文本显示仍是规范算式 —— 显示与朗读互不牺牲。 */
+  var SPOKEN_MAP = {
+    '∠': '角 ', '°': '度', '∴': '所以 ', '∵': '因为 ', '＝': ' 等于 ', '=': ' 等于 ',
+    '−': ' 减 ', '－': ' 减 ', '-': ' 减 ', '×': ' 乘以 ', '·': ' 乘以 ', '÷': ' 除以 ',
+    '²': ' 平方', '³': ' 立方', '√': ' 根号 ', '≠': ' 不等于 ', '≈': ' 约等于 ',
+    '≤': ' 小于等于 ', '≥': ' 大于等于 ', '>': ' 大于 ', '<': ' 小于 ',
+    '±': ' 正负 ', '→': ' 得到 ', '⇒': ' 所以 ', '【': '', '】': '', '[': '', ']': '',
+    '*': '', '#': '', '`': '', '|': ''
+  };
+  function toSpoken(s) {
+    var out = '';
+    String(s || '').split('').forEach(function (ch) {
+      out += Object.prototype.hasOwnProperty.call(SPOKEN_MAP, ch) ? SPOKEN_MAP[ch] : ch;
+    });
+    /* 连续大写字母拆开读（∠BCE → 角 B C E），避免 TTS 按英文单词乱读 */
+    return out.replace(/([A-Z])(?=[A-Z])/g, '$1 ')
+              .replace(/(\d+)\/(\d+)/g, '$2 分之 $1');
+  }
+  var sentBuf = '', chunkBuf = '', speechStarted = false;
+  /* 结构化解答的小节标题只用于排版，朗读时不必念「读题」「思路」这些词 */
+  var SECTION_WORD = /^(读题|题目|已知|思路|解题过程|分步解答|解答|步骤|答案|结论|最终结果|易错点|最容易错|举一反三|方法总结|小结)$/;
   function pushChunk() {
     if (!chunkBuf.trim()) return;
-    state.queue.push(chunkBuf.trim());
+    speechStarted = true;
+    /* 成句后再拆一次连续大写字母：流式 delta 可能把 ∠BCD 切成单个字符，
+       逐 delta 的 toSpoken 无法拆开，这里在完整句子上补齐（角 B C D）。
+       顺便去掉末尾孤立逗号（小节标题被剔除后容易留下），避免朗读出现怪停顿。 */
+    var t = chunkBuf.trim()
+      .replace(/[，,、；;\s]+$/, '')
+      .replace(/([A-Z])(?=[A-Z])/g, '$1 ')
+      .replace(/(\d+)\/(\d+)/g, '$2 分之 $1');
     chunkBuf = '';
+    if (!t) return;
+    state.queue.push(t);
     if (!state.speaking && !state.paused && !state.ttsBroken) speakNext();
   }
   function feedSpeech(delta, flush) {
     if (!state.voiceOn) return;
-    sentBuf += String(delta || '');
+    sentBuf += toSpoken(delta);
     var m;
     while ((m = sentBuf.match(/^([^。！？!?；;\n]{2,}[。！？!?；;\n])/)) !== null) {
-      chunkBuf += m[1];
+      var piece = m[1].replace(/\n/g, '，');
       sentBuf = sentBuf.slice(m[0].length);
-      if (chunkBuf.length >= 45) pushChunk();
+      if (!SECTION_WORD.test(piece.replace(/[，,。！？!?；;\s]/g, ''))) chunkBuf += piece;
+      /* 流式的重点是「边生成边出声」：首段 14 字就送合成（约生成 1 秒），
+         之后再按 45 字成段，保持在线音色的连贯语调，不切成机器人短句。 */
+      if (chunkBuf.length >= (speechStarted ? 45 : 14)) pushChunk();
     }
     /* 长时间没有句末标点也要按块朗读，避免整段憋到最后才出声 */
     if (!flush && sentBuf.length >= 60) {
-      chunkBuf += sentBuf; sentBuf = ''; pushChunk();
+      chunkBuf += sentBuf.replace(/\n/g, '，'); sentBuf = ''; pushChunk();
     }
-    if (flush) { chunkBuf += sentBuf.trim(); sentBuf = ''; pushChunk(); }
+    if (flush) { chunkBuf += sentBuf.trim().replace(/\n/g, '，'); sentBuf = ''; pushChunk(); }
   }
 
   /* ============ 抽屉 DOM ============ */
@@ -352,19 +410,6 @@
         '<div class="tu-ctx" id="tu-ctx" style="display:none"></div>' +
         '<div class="tu-photo-bar" id="tu-photo-bar" style="display:none"></div>' +
         '<div class="tu-msgs" id="tu-msgs"></div>' +
-        '<div class="tu-voicebar">' +
-          '<button type="button" id="tu-pause">⏸ 暂停朗读</button>' +
-          '<button type="button" id="tu-replay">🔁 重听本次</button>' +
-          '<button type="button" id="tu-test">🔈 试听</button>' +
-          '<button type="button" id="tu-stop">⏹ 停止朗读</button>' +
-          '<button type="button" id="tu-settings">⚙️ 接口设置</button>' +
-        '</div>' +
-        '<div class="tu-chips" id="tu-chips">' +
-          '<button type="button" data-q="这一步的思路能再说得更慢一点吗？">🐢 慢一点讲</button>' +
-          '<button type="button" data-q="我这一步最容易错在哪？为什么？">⚠️ 我容易错在哪</button>' +
-          '<button type="button" data-q="换一个更简单的例子讲给我听">💡 举个简单例子</button>' +
-          '<button type="button" data-q="出一道同类题，先别给答案">📝 出一道同类题</button>' +
-        '</div>' +
         '<div class="tu-inputbar">' +
           '<button type="button" class="tu-mic" id="tu-mic" title="点一下说话，自动转成文字">🎤</button>' +
           '<button type="button" class="tu-mic" id="tu-mic-online" title="在线听写：录音后用接口设置里的 /audio/transcriptions 识别（浏览器语音不可用时的备用）">🌐</button>' +
@@ -386,50 +431,8 @@
       this.classList.toggle('on', state.voiceOn);
       if (!state.voiceOn) stopSpeech();
     });
-    d.querySelector('#tu-pause').addEventListener('click', function () {
-      if (!('speechSynthesis' in window)) return;
-      state.paused = !state.paused;
-      this.textContent = state.paused ? '▶ 继续朗读' : '⏸ 暂停朗读';
-      try { state.paused ? window.speechSynthesis.pause() : (window.speechSynthesis.resume(), speakNext()); } catch (e) {}
-    });
-    d.querySelector('#tu-replay').addEventListener('click', function () {
-      var last = '';
-      var msgs = d.querySelectorAll('.tu-msg.ai');
-      if (msgs.length) last = msgs[msgs.length - 1].getAttribute('data-raw') || msgs[msgs.length - 1].textContent;
-      stopSpeech(); state.paused = false;
-      d.querySelector('#tu-pause').textContent = '⏸ 暂停朗读';
-      sentBuf = ''; feedSpeech(last, true);
-    });
-    d.querySelector('#tu-test').addEventListener('click', function () {
-      var ok = unlockSpeech();
-      var zh = pickZhVoice(), any = pickAnyVoice();
-      var pref = voicePref();
-      /* 在线音色不需要浏览器语音包，别被「不支持网页语音」挡住 */
-      if (!ok && !(pref !== 'browser' && ttsAvailable())) { tuToast('这个浏览器不支持网页语音'); return; }
-      stopSpeech(); state.paused = false;
-      var t = d.querySelector('#tu-pause'); if (t) t.textContent = '⏸ 暂停朗读';
-      /* 明确选了在线音色（或配过语音服务）就试听在线音色，
-         即使本机装了中文音色（婷婷）也不能顶掉 ⚙️ 里选的音色方案 */
-      if (pref !== 'browser' && ttsAvailable() && (pref === 'online' || !zh)) {
-        var tc = ttsCfg();
-        state.ttsMode = 'online';
-        setStatus('🔈 正在试听「' + tc.voice + '」（' + ttsUrl(tc.url) + '）');
-        onlineSpeak('嗨，我是小狐狸老师～ 别急，咱们先把题目看清楚，再一步一步来，好不好？', function (good, err) {
-          setStatus(good ? '✅ 这个音色正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：' + failHint(err));
-          if (!good) { state.ttsMode = ''; state.ttsBroken = false; }
-        });
-        return;
-      }
-      state.queue.push('嗨，我是小狐狸老师，咱们慢慢把这道题捋一遍～');
-      setStatus('🔈 正在试听本机音色：' + (zh ? (zh.name || zh.lang) : (any ? (any.name || any.lang) : '系统默认')));
-      speakNext();
-      if (!zh && !any && !ttsAvailable()) setStatus('⚠️ 本机没有任何语音包且未配置接口：请在系统里安装中文语音包，或在 ⚙️ 接口设置里填支持 /audio/speech 的服务');
-    });
-    d.querySelector('#tu-stop').addEventListener('click', stopSpeech);
-    d.querySelector('#tu-settings').addEventListener('click', function () {
-      try { if (typeof window.openAiSettings === 'function') window.openAiSettings(); }
-      catch (e) { tuToast('请在 ⚙️ 里填写接口地址与 API Key'); }
-    });
+    /* 暂停 / 重听 / 试听 / 停止 / 接口设置 / 快捷提问等按钮整行移除：
+       抽屉只保留「提问 + 拍题 + 听讲解」，减少孩子端的操作负荷。 */
     /* ===== 拍题：拍照 / 选一张题目照片 → 视觉模型读题 → SSE 流式讲解 + 逐句朗读 ===== */
     var photoFile = d.querySelector('#tu-photo-file');
     d.querySelector('#tu-photo').addEventListener('click', function () {
@@ -600,15 +603,19 @@
         setStatus('⚠️ 麦克风权限未开启：点地址栏锁形图标允许后重试');
       });
     });
-    d.querySelector('#tu-chips').addEventListener('click', function (e) {
-      var b = e.target.closest('button[data-q]');
-      if (b && !state.busy) ask(b.getAttribute('data-q'));
-    });
   }
 
   /* 拍题模式：本次请求会额外带一张题目照片，历史里只留文字，避免每轮都重发大图 */
-  var PHOTO_SYS = '\n用户上传了一张题目照片（可能是框选出来的某一道题）。请先看清照片里的题干与选项，再按「思路 → 关键步骤 → 最容易错的一个点」讲；' +
-    '讲的时候像豆包聊天一样自然、别念稿。后续追问都围绕这张照片上的题目，不要换题，也不要每次重复同一段讲解。只输出讲解正文。';
+  var PHOTO_SYS = '\n用户上传了一张题目照片（可能是框选出来的某一道题）。请先看清照片里的题干、图形、数据和选项，再按下面结构讲，目标是把孩子「教会」，而不只是给答案：' +
+    '\n【读题】一句话说清题目给了什么、要求什么；把已知条件逐条列出来（几何题写清角度、边长、位置关系）。' +
+    '\n【思路】先讲「为什么想到这么做」，点出用到的定理或知识点，别直接跳到算式。' +
+    '\n【分步解答】按题号 (1)(2) 或 ①②③ 一步步写，每步都写清「因为…所以…」的依据；算式单独一行，用 ∠ ° = + − × ÷ ² 等 Unicode 符号，分数写成 3/4。' +
+    '\n【答案】每问的最终结果单独写一行。' +
+    '\n【易错点】只讲一个最容易错的地方，并说怎么避免。' +
+    '\n【举一反三】用一句话总结可迁移的方法（以后遇到这类题先找什么）。' +
+    '\n要求：每个小节标题独占一行，步骤与算式各自换行；不要用 LaTeX、不要用 # 号、不要用 Markdown 表格、不要用 emoji；' +
+    '想清楚再写最终版，不要输出「我哪里错了 / 再想 / 重来 / 与前面不符」之类的自我检查和推翻过程。只输出讲解正文。' +
+    '后续追问都围绕这张照片上的题目，不要换题，也不要每次重复同一段讲解。';
   function renderPhoto() {
     var bar = document.getElementById('tu-photo-bar');
     if (bar) {
@@ -820,10 +827,64 @@
     var box = document.getElementById('tu-msgs');
     if (box) box.scrollTop = box.scrollHeight;
   }
+  /* 把「结构化分步解答」渲染成小标题 / 步骤 / 公式行 / 依据行 / 答案块，
+     纯文本始终留在 data-raw（重听、复制、历史都用纯文本）。 */
+  function inlineMd(s) {
+    return tuEsc(String(s || ''))
+      .replace(/^\s*[#>\*\-\s]+/, '')
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/`(.+?)`/g, '$1');
+  }
+  function renderSolution(text) {
+    var SECT = /^[【\[]?\s*(读题|题目|已知|思路|解题过程|分步解答|解答|步骤|答案|结论|最终结果|易错点|最容易错|举一反三|方法总结|小结)\s*[】\]]?\s*[：:]?\s*(.*)$/;
+    var out = '', openSteps = false;
+    function closeSteps() { if (openSteps) { out += '</div>'; openSteps = false; } }
+    String(text).split(/\n/).forEach(function (raw) {
+      var line = raw.trim();
+      if (!line) { closeSteps(); return; }
+      var m = line.match(SECT);
+      if (m) {
+        closeSteps();
+        out += '<div class="tu-sol-sec"><span class="tu-sol-tag">' + tuEsc(m[1]) + '</span>' +
+          (m[2] ? '<span class="tu-sol-sec-txt">' + inlineMd(m[2]) + '</span>' : '') + '</div>';
+        return;
+      }
+      var step = line.match(/^([①②③④⑤⑥⑦]|[(（]?\d+[)）\.、]|第[一二三四五六七八]步)\s*(.*)$/);
+      if (step) {
+        var rest = step[2];
+        /* 「（1）」「（2）」独占一行时作为小问分隔，不生成空步骤 */
+        if (!rest) { closeSteps(); out += '<div class="tu-sol-sub">' + tuEsc(step[1]) + '</div>'; return; }
+        if (!openSteps) { out += '<div class="tu-sol-steps">'; openSteps = true; }
+        var isEq = /[=＝]/.test(rest) && rest.length < 90;
+        out += '<div class="tu-sol-step"><span class="tu-sol-num">' + tuEsc(step[1]) + '</span>' +
+          '<div class="' + (isEq ? 'tu-sol-eq' : 'tu-sol-p') + '">' + inlineMd(rest) + '</div></div>';
+        return;
+      }
+      closeSteps();
+      if (/[=＝]/.test(line) && /[∠°\d+\-−×÷²√]/.test(line) && line.length < 100) {
+        out += '<div class="tu-sol-eq">' + inlineMd(line) + '</div>';
+      } else if (/^[（(]?\s*(答案|答|结果|最终|综上)[：:]/.test(line) || /^(答案|结果|最终|综上)/.test(line)) {
+        out += '<div class="tu-sol-answer">' + inlineMd(line) + '</div>';
+      } else if (/^(因为|所以|由|根据|已知|又|而|注意|由于|故|其中|这里)/.test(line)) {
+        out += '<div class="tu-sol-why">' + inlineMd(line) + '</div>';
+      } else {
+        out += '<div class="tu-sol-p">' + inlineMd(line) + '</div>';
+      }
+    });
+    closeSteps();
+    return out;
+  }
   function finishMsg(el) {
     var c = el.querySelector('.tu-caret'); if (c) c.remove();
     var body = el.querySelector('.tu-body');
-    if (body) el.setAttribute('data-raw', body.textContent);
+    if (!body) return;
+    var raw = body.textContent;
+    el.setAttribute('data-raw', raw);
+    /* 只有像样的分步解答才排版；普通闲聊保持原样，别把气泡撑成一堆小标题 */
+    if (raw.length > 40 && (/\n/.test(raw) || /【|①|②|③/.test(raw))) {
+      body.innerHTML = renderSolution(raw);
+      el.classList.add('solved');
+    }
   }
 
   /* ============ SSE 流式请求 ============ */
@@ -920,11 +981,14 @@
     return full.trim();
   }
 
-  var SYS_TUTOR = '你是「小狐狸老师」，给初中生讲题，语气要像豆包一样自然亲切地聊天：短句、口语、有节奏，可以用「你看」「别急」「对啦」这类语气词，别用书面语、播音腔，也别像念稿。' +
+  var SYS_TUTOR = '你是「小狐狸老师」，给初中生讲题，像豆包一样亲切，把孩子「教会」：先说思路和依据，再分步推，最后给结论和一个易错点。' +
     '必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
-    '要「慢一点」就把步骤拆得更细并放慢节奏；要「简单例子」就换一个全新的生活化例子；要「同类题」就只出一道同类题且先不给答案；' +
-    '要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路。' +
-    '每句 8~20 字，一共 3~6 句，用自然标点让朗读有停顿；不要寒暄，不要 Markdown 标题，不要 LaTeX，分数写成 1/3；回答只输出讲解正文。';
+    '要「慢一点」就把步骤拆得更细；要「简单例子」就换一个全新的生活化例子；要「同类题」就只出一道同类题且先不给答案；' +
+    '要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路；要「思路」就只讲为什么这么做。' +
+    '可以有小节标题（读题/思路/分步解答/答案/易错点）、分步编号和单独成行的算式；' +
+    '算式用 ∠ ° = − × ÷ ² 等 Unicode 符号，分数写 3/4，不要用 LaTeX、不要用 # 号、不要用 Markdown 表格。' +
+    '语气自然口语、短句为主，别念稿；不要用 emoji，不要输出自我检查或推翻过程，想清楚再写最终版；' +
+    '朗读时系统会自动把符号转成口语，所以文本里放心写规范算式。回答只输出讲解正文。';
 
   function buildContextBlock(ctx) {
     if (!ctx || !ctx.q) return '';
@@ -954,7 +1018,6 @@
     state.busy = true;
     speechFailCount = 0;
     stopSpeech(); state.paused = false; unlockSpeech();
-    var pauseBtn = document.getElementById('tu-pause'); if (pauseBtn) pauseBtn.textContent = '⏸ 暂停朗读';
     setStatus('正在流式生成并逐句朗读…');
     /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
     var userText = autoExplain
@@ -992,7 +1055,7 @@
             return {
               role: 'user',
               content: [
-                { type: 'text', text: String(m.content) + '\n【题目照片】请先看图读题，再讲思路和最易错的一个点。' },
+                { type: 'text', text: String(m.content) + '\n【题目照片】请先看清图里的题干与图形，再按「读题 → 思路 → 分步解答 → 答案 → 易错点 → 举一反三」把这道题教会我。' },
                 { type: 'image_url', image_url: { url: state.photo } }
               ]
             };
@@ -1016,8 +1079,8 @@
         trimHistory();
       }
       setStatus(speechFailCount
-        ? '⚠️ 讲解已生成，但语音没播放：点「🔈 试听」检查浏览器语音包 / 自动播放设置'
-        : '讲完啦～ 可以继续追问，或点「🔁 重听本次」');
+        ? '⚠️ 讲解已生成，但朗读没成功：检查语音服务设置，或点右上角「语音开」重开一次'
+        : '讲完啦～ 可以继续追问');
     } catch (e) {
       if (state.messages[userIdx] && state.messages[userIdx].role === 'user') state.messages.splice(userIdx, 1);
       finishMsg(el);
@@ -1051,7 +1114,7 @@
         renderCtx(null);
         var box = document.getElementById('tu-msgs');
         if (!box.children.length) {
-          addMsg('sys', '点开错题、或在 45 分钟闯关里答错，小狐狸会自动流式语音讲题。也可以直接在这里输入问题追问～');
+          addMsg('sys', '点开错题、或在 20 分钟闯关里答错，小狐狸会自动流式语音讲题。也可以直接在这里输入问题追问～');
           state.messages = [{ role: 'system', content: SYS_TUTOR + '\n若没有具体题目，就先做自我介绍并问孩子想问哪一科。' }];
         }
       }
@@ -1132,6 +1195,9 @@
     for (var i = 0; i < all.length; i++) if (all[i].key === key) return all[i].label;
     return key;
   }
+  /* 数学类题库：数学计算（mathcalc:*）与数学思维（type:* = SHAWN_TYPES）都要能打草稿。
+     英语 / 背诵 / 语文不需要演算，不显示草稿纸。 */
+  function isMathPool(key) { return /^(mathcalc|type):/.test(String(key || '')); }
   function buildPool(key) {
     var out = [];
     try {
@@ -1181,16 +1247,16 @@
     return out;
   }
 
-  /* ============ 45 分钟逐题闯关 ============ */
+  /* ============ 20 分钟逐题闯关 ============ */
   function ensureFocusUI() {
     if (document.getElementById('tutor-focus')) return;
     var f = document.createElement('div');
     f.id = 'tutor-focus';
     f.innerHTML = '<div class="tf-wrap">' +
       '<div class="tf-top">' +
-        '<div class="tf-title"><img src="' + FACE + '" alt="小狐狸老师"><span>45 分钟专注闯关 · 一题一题过</span></div>' +
+        '<div class="tf-title"><img src="' + FACE + '" alt="小狐狸老师"><span>20 分钟专注闯关 · 一题一题过</span></div>' +
         '<div class="tf-spacer"></div>' +
-        '<div class="tf-clock" id="tf-clock">45:00</div>' +
+        '<div class="tf-clock" id="tf-clock">20:00</div>' +
         '<button type="button" class="tf-btn ghost" id="tf-ask">🦊 自由追问</button>' +
         '<button type="button" class="tf-btn" id="tf-finish">结束并总结</button>' +
         '<button type="button" class="tf-btn ghost" id="tf-exit">✕</button>' +
@@ -1274,11 +1340,21 @@
       optsHtml = '<div class="tf-input-row"><input class="tf-input" id="tf-ans" type="text" placeholder="输入你的答案，按回车提交" autocomplete="off">' +
         '<button type="button" class="tf-btn ink" id="tf-submit">提交答案 ✓</button></div>';
     }
+    /* 数学类题库每题都带草稿纸：复用主站 canvas.scratch 的手写引擎
+       （自带画笔 / 橡皮擦 / 清空、Apple Pencil 只在接触屏幕时生效、显存回收） */
+    var scratchHtml = isMathPool(f.key)
+      ? '<div class="tf-scratch-head">✏️ 草稿纸 <span>可手写演算 · Apple Pencil 可用</span></div>' +
+        '<canvas class="scratch tf-scratch" width="2" height="2" aria-label="草稿纸"></canvas>'
+      : '';
     stage.innerHTML = '<div class="tf-card">' +
       '<div class="tf-kicker"><span>' + tuEsc(f.label) + '</span><span>' + (q.topic ? tuEsc(q.topic) : (q.kind === 'recite' ? '背诵自评' : q.kind === 'choice' ? '选择题' : '填空题')) + '</span></div>' +
       '<div class="tf-q">' + tuEsc(q.q) + '</div>' + optsHtml +
+      scratchHtml +
       '<div id="tf-verdict"></div>' +
     '</div>';
+    if (scratchHtml && typeof window.initScratchCanvases === 'function') {
+      try { window.initScratchCanvases(stage); } catch (e) {}
+    }
 
     var bind = stage.querySelectorAll('.tf-opt');
     bind.forEach(function (b) {

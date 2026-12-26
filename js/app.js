@@ -1305,7 +1305,8 @@
         thinkKeys[t.id].push({ type: 'mc', key: key });
         item += '<div class="mc">' + makeOptions(p.q, p.a).map(o => '<button class="mc-opt" data-type="' + t.id + '" data-i="' + i + '">' + escapeHtml(o) + '</button>').join('') + '</div><span class="mark"></span>';
       }
-      item += '<div class="reveal">答案：' + escapeHtml(p.a) + '</div><button class="add-wrong" data-type="' + t.id + '" data-i="' + i + '">＋错题本</button></li>';
+      item += '<div class="reveal">答案：' + escapeHtml(p.a) + '</div><button class="add-wrong" data-type="' + t.id + '" data-i="' + i + '">＋错题本</button>'
+        + '<canvas class="scratch" width="2" height="2" aria-label="草稿区"></canvas></li>';
       ol += item;
     });
     ol += '</ol>';
@@ -1322,10 +1323,11 @@
     const sec = document.getElementById(id);
     if (!t || !sec) return;
     sec.innerHTML = buildSection(t, TYPES.indexOf(t) + 1);
+    initScratchCanvases(sec);
     updateAddedMarks();
     sec.classList.add('flash'); setTimeout(() => sec.classList.remove('flash'), 350);
   }
-  function refreshAllThink() { TYPES.forEach(t => { const s = document.getElementById(t.id); if (s) s.innerHTML = buildSection(t, TYPES.indexOf(t) + 1); }); updateAddedMarks(); }
+  function refreshAllThink() { TYPES.forEach(t => { const s = document.getElementById(t.id); if (s) s.innerHTML = buildSection(t, TYPES.indexOf(t) + 1); }); initScratchCanvases(); updateAddedMarks(); }
   function setAnswers(open) { document.querySelectorAll('#page-think details.answers').forEach(d => { d.open = open; }); }
 
   /* ============ 计算小练：30 题（15/10/5） ============ */
@@ -1406,7 +1408,8 @@
         + '<div class="vmarks"><input class="vmk" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="进位/退位标记"><input class="vmk" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="进位/退位标记"></div>'
         + '<div class="vline"></div>'
         + '<div class="vans"><input class="ans-input vinput" data-type="' + typeId + '" data-i="' + i + '" type="text" inputmode="numeric" placeholder="?" autocomplete="off"><span class="mark"></span></div>'
-        + '<div class="reveal">答案：' + it.ans + '</div>'
+        +         '<div class="reveal">答案：' + it.ans + '</div>'
+        + '<canvas class="scratch" width="2" height="2" aria-label="草稿区"></canvas>'
         + '</div>';
     });
     html += '</div>';
@@ -3132,6 +3135,7 @@
       const a = document.createElement('a'); a.href = '#' + t.id; a.textContent = (i + 1) + ' ' + t.title; toc.appendChild(a);
       const sec = document.createElement('section'); sec.className = 'type'; sec.id = t.id; sec.innerHTML = buildSection(t, i + 1); secs.appendChild(sec);
     });
+    initScratchCanvases();
     updateAddedMarks(); updateWrongBadge();
   }
 
@@ -4961,7 +4965,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v71 修复硅基流动 enable_thinking 参数 400：答疑/测试连接自动去掉该参数'
+  var BUILD_TAG = '2026-12-26 v77 抽屉精简+流式语音首句出声+预取；20 分钟闯关与全数学类草稿纸；语音提示去误导'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

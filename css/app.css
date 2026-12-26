@@ -1030,6 +1030,20 @@ section.type > .mod-toolbar button, section.type > .mod-toolbar .sec-score { mar
 .calc-item .calc-main { flex: 1 1 100%; min-width: 0; }
 .calc-item .scratch { flex: 1 1 100%; max-width: none; width: 100%; height: 150px; margin-top: 8px; }
 @media (min-width: 768px) { .calc-item .scratch { height: 200px; } }
+/* 竖式计算 / 思维小练：数学类题目一律补齐草稿纸（与主站手写引擎同一套 .scratch） */
+.vcol .scratch-box, .think-item .scratch-box { position: relative; width: 100%; margin-top: 8px; }
+.vcol > .scratch, .vcol .scratch-box .scratch,
+.think-item > .scratch, .think-item .scratch-box .scratch {
+  display: block; width: 100%; height: 130px; box-sizing: border-box; margin-top: 8px;
+  border: 1px dashed #e3d0e2; border-radius: 10px; background: #fffdfe;
+  touch-action: none; cursor: crosshair;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.vcol .scratch-box .scratch, .think-item .scratch-box .scratch { margin-top: 0; }
+@media (min-width: 768px) {
+  .vcol .scratch-box .scratch, .think-item .scratch-box .scratch { height: 170px; }
+}
+body.theme-shawn .vcol .scratch-box .scratch, body.theme-shawn .think-item .scratch-box .scratch { background: #fbfdff; border-color: #d6e4f2; }
 /* 小四门背诵：学期 / 单元（章节）选择条 */
 body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width: 1180px; margin-left: auto; margin-right: auto; }
 @media (min-width: 1080px) { body.theme-shawn .module-grid { grid-template-columns: repeat(6, 1fr); } }
