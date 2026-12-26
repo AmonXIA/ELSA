@@ -268,7 +268,7 @@
     { t: '成绩 / 试卷', a: "ExamTracker.open('submit')" },
     { t: '小狐狸答疑', a: 'Tutor.open()' }
   ];
-  var coreImg = isShawn ? './assets/shawn-core.png?v=88' : './assets/elsa-core.png?v=88';
+  var coreImg = isShawn ? './assets/shawn-core.png?v=89' : './assets/elsa-core.png?v=89';
   var flower = makeFlower(flowerPetals, coreImg, isShawn ? PAL_SHAWN : PAL_ELSA);
   var seedBar = document.createElement('div');
   seedBar.className = 'hd-flower-seeds';
@@ -407,7 +407,7 @@
       '</div>' +
       '<div class="ux-side">' +
         '<div class="ux-card ux-cream">' +
-          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=88" alt="小狐狸老师"></span>' +
+          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=89" alt="小狐狸老师"></span>' +
           '<div><div class="ux-side-title">小狐狸老师 · 解题思路卡</div><div class="ux-side-sub">流式语音讲题 · 可随时追问</div></div></div>' +
           '<ol class="ux-steps"><li>含 x 的项移到左边，记得变号</li><li>常数项移到右边，合并同类项</li><li>系数化 1，代回检验</li></ol>' +
           '<div class="ux-tipbox">先自己想 30 秒～ 答错自动由小狐狸流式语音讲解，还能一题一题追问。</div>' +
