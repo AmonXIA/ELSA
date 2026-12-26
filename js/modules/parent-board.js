@@ -79,16 +79,20 @@
       return { label: mm.title, done: isModuleDone(mm.id) };
     });
     var doneGoals = goals.filter(function (x) { return x.done; }).length;
-    var keys = Object.keys(st.days || {}).sort().slice(-7).reverse();
+    var keys = Object.keys(st.days || {}).sort().reverse(); /* 全部打卡记录，不再只显示最近 7 天 */
     var table = '';
     if (keys.length) {
-      table = '<table class="pb-table"><tr><th>日期</th><th>题数</th><th>正确率</th><th>用时</th><th>星星</th></tr>';
+      table = '<div class="pb-table-scroll"><table class="pb-table"><tr><th>日期</th><th>题数</th><th>正确率</th><th>用时</th><th>星星</th></tr>';
       keys.forEach(function (k) {
         var r = st.days[k];
         table += '<tr><td>' + esc(k) + '</td><td>' + (r.correct || 0) + '/' + (r.total || 0) + '</td><td>' + (r.acc || 0) + '%</td><td>' + (r.seconds || 0) + '秒</td><td>+' + (r.earned || 0) + '</td></tr>';
       });
-      table += '</table>';
+      table += '</table></div>';
     } else table = '<p class="pb-sub">还没有练习记录，孩子完成一次练习后会自动出现在这里。</p>';
+    var pid = 'elsa'; try { pid = (typeof PROFILE_ID !== 'undefined') ? PROFILE_ID : 'elsa'; } catch (e) {}
+    var diag = '<div class="pb-diag">数据自检：当前孩子 ' + esc(pid === 'shawn' ? 'Shawn' : 'Elsa') +
+      ' · 共 ' + keys.length + ' 天打卡记录 · 存储键 math_points_v1::' + esc(pid) +
+      '（数据只存在本机浏览器，清理浏览器数据或换设备会丢失，建议定期导出备份）</div>';
 
     document.getElementById('pb-content').innerHTML =
       '<div class="pb-kpis">' +
@@ -112,7 +116,7 @@
         '<div class="pb-card"><h3>📊 本周专注记录</h3>' + renderWeek(st) +
           '<div class="pb-sub" style="margin-top:8px">连续 ' + stk + ' 天 · 累计 ' + (st.points || 0) + ' ⭐</div></div>' +
         '<div class="pb-card"><h3>📅 我的坚持日历</h3>' + renderCalendar(st, p) + '</div>' +
-        '<div class="pb-card" style="grid-column:1/-1"><h3>📈 最近 7 天练习明细</h3>' + table + '</div>' +
+        '<div class="pb-card" style="grid-column:1/-1" data-checkins><h3>📈 全部打卡记录 <em>' + keys.length + ' 天</em></h3>' + table + diag + '</div>' +
         '<div class="pb-card" style="grid-column:1/-1"><h3>📜 星星与打卡规则</h3><ul class="pb-rules">' +
           '<li>每日打卡：完成一次练习 +10⭐；连续第 N 天额外 +2×(N-1)⭐（封顶 +20⭐）</li>' +
           '<li>正确率：≥90% +10⭐；80%~89% +6⭐；70%~79% +3⭐</li>' +
@@ -122,6 +126,7 @@
       '<div class="pb-actions">' +
         '<button type="button" class="pb-btn" id="pb-wb">📓 查看错题本</button>' +
         '<button type="button" class="pb-btn ghost" id="pb-excel">⬇ 下载口算练习纸 Excel</button>' +
+        '<button type="button" class="pb-btn ghost" id="pb-export">⬇ 导出打卡记录 CSV</button>' +
         '<button type="button" class="pb-btn danger" id="pb-reset">重置星星与打卡数据</button>' +
       '</div>';
     document.getElementById('pb-wb').addEventListener('click', function () {
@@ -129,6 +134,23 @@
     });
     document.getElementById('pb-excel').addEventListener('click', function () {
       try { if (typeof window.paperDownloadExcel === 'function') window.paperDownloadExcel(); } catch (e) {}
+    });
+    document.getElementById('pb-export').addEventListener('click', function () {
+      var s = stats();
+      var lines = ['日期,答对,题数,正确率%,用时(秒),当日星星,完成模块'];
+      Object.keys(s.days || {}).sort().forEach(function (k) {
+        var r = s.days[k];
+        lines.push([k, r.correct || 0, r.total || 0, r.acc || 0, r.seconds || 0, r.earned || 0,
+          Object.keys(r.modules || {}).filter(function (m) { return r.modules[m]; }).join(' ')].join(','));
+      });
+      lines.push('累计星星,' + (s.points || 0) + ',钻石,' + (s.diamonds || 0));
+      try {
+        var blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = '打卡记录-' + (todayKey() || 'export') + '.csv';
+        document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      } catch (e) {}
     });
     document.getElementById('pb-reset').addEventListener('click', function () {
       try { if (typeof window.resetPoints === 'function') window.resetPoints(); } catch (e) {}

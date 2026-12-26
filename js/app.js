@@ -900,7 +900,21 @@
   let stats = loadStats();
   function todayKey() { const d = new Date(); return dateKey(d); }
   function dateKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function loadStats() { try { const v = localStorage.getItem(pk(PTS_KEY)); const d = v ? JSON.parse(v) : {}; return { points: d.points || 0, diamonds: d.diamonds || 0, bestAvg: (typeof d.bestAvg === 'number') ? d.bestAvg : null, days: d.days || {} }; } catch (e) { return { points: 0, diamonds: 0, bestAvg: null, days: {} }; } }
+  /* 兼容升级前无后缀的旧打卡数据：读到后一次性迁移到当前孩子的命名空间，避免看起来「记录全没了」 */
+  function loadStats() {
+    try {
+      let v = localStorage.getItem(pk(PTS_KEY));
+      if (v === null && PROFILE_ID === 'elsa') {
+        const legacy = localStorage.getItem(PTS_KEY);
+        if (legacy !== null) {
+          v = legacy;
+          try { localStorage.setItem(pk(PTS_KEY), legacy); } catch (e2) {}
+        }
+      }
+      const d = v ? JSON.parse(v) : {};
+      return { points: d.points || 0, diamonds: d.diamonds || 0, bestAvg: (typeof d.bestAvg === 'number') ? d.bestAvg : null, days: d.days || {} };
+    } catch (e) { return { points: 0, diamonds: 0, bestAvg: null, days: {} }; }
+  }
   function saveStats() { try { localStorage.setItem(pk(PTS_KEY), JSON.stringify(stats)); } catch (e) {} }
   function isPracticed(key) { const r = stats.days[key]; return !!(r && (r.checkin || (r.modules && Object.keys(r.modules).length))); }
   function computeStreak() {

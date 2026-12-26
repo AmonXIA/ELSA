@@ -210,3 +210,8 @@ body.ux-on .toc .links button, body.ux-on .toc .links a {
   background: #fffaf0; border: 2px solid #e6cfa4; border-radius: 999px; color: #51412c;
 }
 body.ux-on :is(.mult-table-title, .mult-row-title, .mult-row-note, .mult-question, .mult-tip) { color: #6f5a3e; }
+
+/* ---- 13. 家长看板：全部打卡记录可滚动 + 数据自检提示 ---- */
+.pb-table-scroll { max-height: 300px; overflow-y: auto; overflow-x: auto; border: 2px dashed #e5cfa4; border-radius: 14px; }
+.pb-table-scroll .pb-table th { position: sticky; top: 0; background: #fffaf0; z-index: 1; }
+.pb-diag { margin-top: 10px; font-size: 12px; font-weight: 800; color: #8a7659; line-height: 1.7; }
