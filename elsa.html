@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="./css/tutor.css?v=54">
 <link rel="stylesheet" href="./css/parent-board.css?v=54">
 <link rel="stylesheet" href="./css/sunflower.css?v=54">
+<link rel="stylesheet" href="./css/per-question.css?v=54">
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
@@ -37,7 +38,6 @@
 </div>
 <div class="gg-panel" id="gg-panel"></div>
 
-
 <header class="hero">
   <div class="brand">
     <span>✨ <span id="brand-text">Elsa 的每日数学小练</span></span>
@@ -55,8 +55,6 @@
 </header>
 
 <div class="wrap">
-
-  <!-- 首页 Dashboard：模块入口改为右下角太阳花，此处仅保留轻提示 -->
   <div class="page" id="page-dashboard">
     <div class="sf-home-hint">
       <div class="sf-home-emoji">☀️</div>
@@ -65,7 +63,6 @@
     <div class="module-grid" id="module-grid" style="display:none"></div>
   </div>
 
-  <!-- 阅读 -->
   <div class="page" id="page-listen" style="display:none">
   <div class="wrap">
     <h2 class="page-title">🎧 磨耳朵 · 每日英语听读</h2>
@@ -95,7 +92,6 @@
     </div>
   </div>
 
-  <!-- 运动 -->
   <div class="page" id="page-sport" style="display:none">
     <h2 class="page-title">🏃 运动计时</h2>
     <div class="card">
@@ -104,7 +100,6 @@
     </div>
   </div>
 
-  <!-- 做家务 -->
   <div class="page" id="page-chore" style="display:none">
     <h2 class="page-title">🧹 做家务</h2>
     <div class="card">
@@ -113,11 +108,10 @@
     </div>
   </div>
 
-  <!-- 计算 -->
   <div class="page" id="page-calc" style="display:none">
     <h2 class="page-title">➗ 计算小练</h2>
     <div class="controls">
-      <button class="primary" onclick="gradeAll()">✔ 一键批改</button>
+      <button class="primary" onclick="gradeAll()">✔ 全部再批一次</button>
       <button onclick="resetCalc()">🔄 重新作答</button>
       <button onclick="setAllCalcAnswers(true)">显示全部答案</button>
       <button onclick="setAllCalcAnswers(false)">隐藏全部答案</button>
@@ -125,15 +119,14 @@
       <button onclick="openWrongBook()">📓 错题本 <span class="wb-badge">0</span></button>
       <span class="score" id="score">— / 30</span>
     </div>
-    <p class="hint">✍️ 在 iPad 上用 Apple Pencil 在答案框里直接写，系统会自动转成数字（需在 iPad 设置中开启“随手写”）。</p>
+    <p class="hint">✍️ 写完一题后点下一题或按回车，立刻显示对错。iPad 上可用 Apple Pencil 在答案框里写（需开启“随手写”）。</p>
     <div id="calc-modules"></div>
   </div>
 
-  <!-- 100以内口算练习纸 -->
   <div class="page" id="page-paper" style="display:none">
     <h2 class="page-title">📄 100以内加减法练习</h2>
     <div class="controls">
-      <button class="primary" onclick="paperGradeAll()">✔ 一键批改</button>
+      <button class="primary" onclick="paperGradeAll()">✔ 全部再批一次</button>
       <button onclick="paperReset()">🔄 重新作答</button>
       <button onclick="paperShowAnswers(true)">显示全部答案</button>
       <button onclick="paperShowAnswers(false)">隐藏全部答案</button>
@@ -143,11 +136,10 @@
       <button onclick="openWrongBook()">📓 错题本 <span class="wb-badge">0</span></button>
       <span class="score" id="paper-score">— / 30</span>
     </div>
-    <p class="hint">每次 30 题：20 道口算（4 组）+ 5 道竖式计算 + 5 道规律与等量代换。可以直接在 iPad 上作答并按组批改；新版 Excel 内按 F9 可换题。</p>
+    <p class="hint">每次 30 题。写完一题失焦或按回车会立刻判对错。</p>
     <div id="paper-modules"></div>
   </div>
 
-  <!-- 思维 -->
   <div class="page" id="page-think" style="display:none">
     <h2 class="page-title">🧠 思维小练</h2>
     <div class="controls">
@@ -163,7 +155,6 @@
 <div id="sections"></div>
   </div>
 
-  <!-- 通用模块页（多科目 / 多孩子） -->
   <div class="page" id="page-module" style="display:none">
     <h2 class="page-title" id="module-title"></h2>
     <div class="controls" id="module-toolbar"></div>
@@ -173,7 +164,6 @@
   <footer id="foot-text">Elsa 的每日数学小练 · 阅读 / 运动 / 家务 / 计算 / 思维 · 加油！</footer>
 </div>
 
-<!-- 底部导航已改为浮动太阳花入口 -->
 <div id="sunflower-launcher" class="sf-launcher" aria-label="模块入口">
   <div class="sf-petals" id="sf-petals"></div>
   <button type="button" class="sf-core" id="sf-core" aria-expanded="false" aria-label="打开模块菜单">
@@ -211,8 +201,8 @@
 <script src="js/modules/parent-board.js?v=54"></script>
 <script src="js/modules/ui-motion.js?v=54"></script>
 <script src="js/modules/sunflower.js?v=54"></script>
+<script src="js/modules/per-question-grade.js?v=54"></script>
 <script>
-/* 版本自检：发现构建版本变化时清掉旧 Service Worker 缓存并强制刷新一次 */
 (function () {
   var ELSA_BUILD = 'v54';
   try {
