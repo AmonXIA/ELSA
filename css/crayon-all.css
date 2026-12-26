@@ -237,6 +237,32 @@ body.ux-on :is(.mult-table-title, .mult-row-title, .mult-row-note, .mult-questio
 }
 .sh-all-btn:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 #c9902c; }
 @keyframes shAllPop { 0% { transform: scale(.85); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
+/* ---- 14b. 跟读面板：录完后把自己每句录音连起来完整听一遍 ---- */
+.sh-my {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 10px 12px;
+  border: 2px dashed #ecd7b4; border-radius: 16px; background: rgba(255, 250, 240, .6);
+}
+.sh-my.playing { border-color: #e9b94e; background: #fff6d9; }
+.sh-my-txt { font-size: 12.5px; font-weight: 800; color: #8a7659; line-height: 1.6; }
+.sh-my.playing .sh-my-txt { color: #7a5a20; }
+.sh-my-btn {
+  border: 2px solid #d9c6a4; background: #fffaf0; color: #8a7659;
+  border-radius: 999px; padding: 7px 16px; font-family: inherit; font-size: 13px; font-weight: 900;
+  cursor: pointer; box-shadow: 2px 3px 0 #e5d3ae; white-space: nowrap;
+}
+.sh-my-btn.locked { opacity: .75; }
+.sh-my-btn.ready {
+  border-color: #d68f6b; background: #ffdcb8; color: #6a4327;
+  box-shadow: 2px 3px 0 #d68f6b;
+}
+.sh-my-btn.playing {
+  border-color: #c9902c; background: #ffd767; color: #5b4218;
+  box-shadow: 2px 3px 0 #c9902c; animation: shAllPop .5s ease-out;
+}
+.sh-my-btn:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 #c9902c; }
+.sh-row.my-playing { border-color: #e9b94e; background: #fff6d9; box-shadow: 0 0 0 2px rgba(233, 185, 78, .3); }
 body.ux-on .sh-progress { background: none; color: #8a7659; font-weight: 800; }
 body.ux-on .sh-voice { color: #a2764a; }
 

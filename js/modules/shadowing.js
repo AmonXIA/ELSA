@@ -23,6 +23,10 @@
      否则被 shadowStop 丢弃的实例还会自己 play()，连点就变成多路齐放。 */
   var shadowPlayToken = 0;
   var shadowLastTap = { i: -1, t: 0 };
+  /* 自己录音的连播代次：与原版播放互斥，切换/停止时自增即可整体失效 */
+  var shadowMyToken = 0;
+  var shadowMyPlaying = false;
+  var shadowMyGapTimer = null;
   var shadowRecs = {};
   var shadowCur = null;
   var shadowSents = [];
@@ -82,6 +86,7 @@
   function shadowStop(silent) {
     shadowClearTimers();
     shadowPlayToken++;
+    shadowStopMy(true);
     if (shadowRecorder) {
       try { shadowRecorder.onstop = null; shadowRecorder.stop(); } catch (e) {}
       shadowRecorder = null; shadowRecIdx = -1;
@@ -104,6 +109,7 @@
     if (shadowFallbackTimer) { clearTimeout(shadowFallbackTimer); shadowFallbackTimer = null; }
     if (shadowRecTimer) { clearTimeout(shadowRecTimer); shadowRecTimer = null; }
     if (shadowDoneTimer) { clearTimeout(shadowDoneTimer); shadowDoneTimer = null; }
+    if (shadowMyGapTimer) { clearTimeout(shadowMyGapTimer); shadowMyGapTimer = null; }
   }
   function shadowHighlight(i) {
     $$('.ls-sent-wrap, .sh-row').forEach(function (el) {
@@ -248,7 +254,8 @@
         if (row) row.classList.add('recorded');
         var btn = $('.sh-btn-rec[data-i="' + i + '"]');
         if (btn) { btn.classList.remove('busy'); btn.textContent = '🎤 重新录'; }
-        toast('第 ' + (i + 1) + ' 句录好了，点「🔁 回放对比」听原版童声和自己的跟读');
+        shadowRefreshMyBtn();
+        toast('第 ' + (i + 1) + ' 句录好了；点「🔁 回放对比」对比原版童声，全部录完可点「🎙 听我的完整录音」');
       };
       mr.start();
       var btn = $('.sh-btn-rec[data-i="' + i + '"]');
@@ -311,6 +318,107 @@
         toast('原版固定音频缺失：' + url + '（跟读不使用其他音色替代）');
       });
     }
+  }
+
+  /* ===== 录完以后，把自己每一句的录音按顺序连起来完整听一遍 =====
+     只播 MediaRecorder 录下的 blob，绝不与原版童声 MP3 混音；
+     没录的句子自动跳过；再点一次按钮即可停止。 */
+  function shadowMyRecorded() {
+    if (!shadowCur || !shadowSents.length) return [];
+    return shadowSents.map(function (_, i) { return i; }).filter(function (i) {
+      return !!(shadowRecs[i] && shadowRecs[i].url);
+    });
+  }
+  function shadowMyMark(i) {
+    $$('.sh-row, .ls-sent-wrap').forEach(function (el) {
+      var on = i >= 0 && +el.getAttribute('data-i') === i;
+      el.classList.toggle('on', on);
+      el.classList.toggle('my-playing', on);
+    });
+    $$('.sh-btn-rec').forEach(function (b) {
+      b.classList.toggle('busy', i >= 0 && +b.getAttribute('data-i') === i);
+    });
+  }
+  function shadowRefreshMyBtn(info) {
+    var btn = document.getElementById('sh-my-btn');
+    var txt = document.getElementById('sh-my-txt');
+    var box = document.getElementById('sh-my');
+    if (!btn || !shadowCur) return;
+    var list = shadowMyRecorded();
+    var total = shadowSents.length;
+    if (shadowMyPlaying) {
+      btn.className = 'sh-my-btn playing';
+      btn.textContent = '⏹ 停止我的录音';
+      if (txt) txt.textContent = info
+        ? '🔊 正在听我的完整录音：第 ' + info.cur + ' / ' + info.total + ' 段（绘本第 ' + (info.i + 1) + ' 句）'
+        : '🔊 正在听我的完整录音…';
+      if (box) box.classList.add('playing');
+    } else if (list.length) {
+      btn.className = 'sh-my-btn ready';
+      btn.textContent = '🎙 听我的完整录音 (' + list.length + '/' + total + ')';
+      if (txt) txt.textContent = '已录 ' + list.length + ' / ' + total + ' 句，把自己录的连起来完整听一遍' +
+        (list.length === total ? '（🎉 全部录完啦）' : '（没录的句子自动跳过）');
+      if (box) box.classList.remove('playing');
+    } else {
+      btn.className = 'sh-my-btn locked';
+      btn.textContent = '🎙 还没有录音';
+      if (txt) txt.textContent = '每句点「🎤 我跟读」录下来，之后就能把自己录的连起来完整听一遍';
+      if (box) box.classList.remove('playing');
+    }
+  }
+  function shadowStopMy(silent) {
+    shadowMyToken++;
+    if (shadowMyGapTimer) { clearTimeout(shadowMyGapTimer); shadowMyGapTimer = null; }
+    var was = shadowMyPlaying;
+    shadowMyPlaying = false;
+    if (shadowRecAudio) {
+      var old = shadowRecAudio;
+      shadowRecAudio = null;
+      try { old.onended = old.onerror = null; old.pause(); } catch (e) {}
+    }
+    shadowMyMark(-1);
+    shadowRefreshMyBtn();
+    if (was && !silent) toast('已停止我的录音回放');
+  }
+  function shadowPlayMyAll() {
+    if (shadowMyPlaying) { shadowStopMy(); return; }
+    var list = shadowMyRecorded();
+    if (!list.length) { toast('还没有录音，先点每句的「🎤 我跟读」录下来'); return; }
+    shadowStop(true);               // 停掉原版童声 / 回放对比，避免多路齐放
+    var token = ++shadowMyToken;
+    shadowMyPlaying = true;
+    shadowRefreshMyBtn();
+    var k = 0;
+    function alive() { return token === shadowMyToken && shadowMyPlaying; }
+    function done() {
+      shadowMyPlaying = false;
+      shadowMyMark(-1);
+      shadowRefreshMyBtn();
+      toast('🎧 你的完整跟读录音听完啦（共 ' + list.length + ' 句）');
+    }
+    function next() {
+      if (!alive()) return;
+      if (k >= list.length) { done(); return; }
+      var i = list[k++];
+      var rec = shadowRecs[i];
+      if (!rec || !rec.url) { next(); return; }
+      shadowRefreshMyBtn({ cur: k, total: list.length, i: i });
+      shadowMyMark(i);
+      var a = new Audio(rec.url);
+      shadowRecAudio = a;
+      var stepped = false;
+      function step() {
+        if (stepped || !alive()) return;
+        stepped = true;
+        if (shadowRecAudio === a) shadowRecAudio = null;
+        try { a.onended = a.onerror = null; a.pause(); } catch (e) {}
+        shadowMyGapTimer = setTimeout(function () { shadowMyGapTimer = null; next(); }, 130);
+      }
+      a.onended = step;
+      a.onerror = step;
+      a.play().catch(function () { step(); });
+    }
+    next();
   }
 
   function shadowToggleDone(i) {
@@ -394,7 +502,11 @@
         '<span class="sh-all-txt">🎧 全部句子跟读完成后，解锁完整一遍原版童声（' + pad(a.n) + '.mp3）</span>' +
         '<button type="button" class="sh-all-btn locked" id="sh-all-btn" onclick="window.ElsaShadowing.playAll()">🔒 还差 ' + shadowSents.length + ' 句</button>' +
       '</div>' +
-      '<div class="sh-hint">点「▶ 听原声」听原版固定音频单句，点「🎤 我跟读」录音，再点「🔁 回放对比」；播放始终取自项目自带 ' +
+      '<div class="sh-my" id="sh-my">' +
+        '<span class="sh-my-txt" id="sh-my-txt">每句点「🎤 我跟读」录下来，之后就能把自己录的连起来完整听一遍</span>' +
+        '<button type="button" class="sh-my-btn locked" id="sh-my-btn" onclick="window.ElsaShadowing.playMyAll()">🎙 还没有录音</button>' +
+      '</div>' +
+      '<div class="sh-hint">点「▶ 听原声」听原版固定音频单句，点「🎤 我跟读」录音，再点「🔁 回放对比」；录完可点「🎙 听我的完整录音」把自己录的连起来听一遍。原版播放始终取自项目自带 ' +
       'listen/audio/' + pad(a.n) + '.mp3，不会用系统或在线语音合成替代。</div>' +
       '<div class="sh-list">' + shadowSents.map(function (s, i) {
         var key = 'a' + a.n + ':' + i;
@@ -422,12 +534,14 @@
     if (firstSec) (firstSec.parentNode || box).insertBefore(panel, firstSec);
     else box.appendChild(panel);
     shadowRefreshAllBtn();
+    shadowRefreshMyBtn();
   }
 
   window.ElsaShadowing = {
     stop: shadowStop,
     playSentence: shadowPlaySentence,
     playAll: shadowPlayAll,
+    playMyAll: shadowPlayMyAll,
     refreshAllBtn: shadowRefreshAllBtn,
     record: shadowRecord,
     compare: shadowCompare,
@@ -441,6 +555,9 @@
       if (typeof origOpen === 'function') {
         window.openListenArticle = function (n) {
           shadowStop(true);
+          Object.keys(shadowRecs).forEach(function (k) {
+            try { if (shadowRecs[k] && shadowRecs[k].url) URL.revokeObjectURL(shadowRecs[k].url); } catch (e) {}
+          });
           shadowCur = null; shadowSents = []; shadowRecs = {};
           forceOriginalVoice();
           origOpen(n);
