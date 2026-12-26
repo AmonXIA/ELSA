@@ -116,54 +116,19 @@
     '<button type="button" data-p="elsa" class="' + (isShawn ? '' : 'active') + '" onclick="switchProfile(\'elsa\')">Elsa</button>' +
     '<button type="button" data-p="shawn" class="' + (isShawn ? 'active' : '') + '" onclick="switchProfile(\'shawn\')">Shawn</button>';
 
-  /* ===== pastel 标签导航 ===== */
-  var chipDefs = isShawn
-    ? [
-        { t: '闯关地图 · 首页', k: 'home', a: "showPage('dashboard')" },
-        { t: '数学计算', k: 'sx-calc', a: modAct('sx-calc') },
-        { t: '数学思维', k: 'sx-math', a: modAct('sx-math') },
-        { t: '英语语法', k: 'sx-eng', a: modAct('sx-eng') },
-        { t: '道法背诵', k: 'sx-df', a: modAct('sx-df') },
-        { t: '阅读', k: 'read', a: modAct('read') },
-        { t: '运动', k: 'sport', a: modAct('sport') },
-        { t: '家长看板', k: 'parent', a: 'ParentBoard.open()' }
-      ]
-    : [
-        { t: '闯关地图 · 首页', k: 'home', a: "showPage('dashboard')" },
-        { t: '阅读', k: 'read', a: modAct('read') },
-        { t: '运动', k: 'sport', a: modAct('sport') },
-        { t: '做家务', k: 'chore', a: modAct('chore') },
-        { t: '计算小练', k: 'calc', a: modAct('calc') },
-        { t: '思维小练', k: 'think', a: modAct('think') },
-        { t: '家长看板', k: 'parent', a: 'ParentBoard.open()' }
-      ];
+  /* ===== 顶部快捷工具条（只放太阳花主菜单 / 右上角按钮里没有的功能） =====
+     学习模块统一由向日葵花瓣进入；错题本在右上角，AI 设置/刷新在设置面板。
+     这里不再重复一份模块导航，也不再包裹 showPage/openModule 做标签高亮。 */
+  var chipDefs = [
+    { t: '家长看板', k: 'parent', a: 'ParentBoard.open()' },
+    { t: '🦊 小狐狸答疑', k: 'tutor', a: 'Tutor.open()' },
+    { t: '成绩 / 试卷', k: 'exam', a: "ExamTracker.open('submit')" }
+  ];
   var nav = document.createElement('div');
-  nav.className = 'hd-chips';
+  nav.className = 'hd-chips hd-tools';
   nav.innerHTML = chipDefs.map(function (c, i) {
     return '<button type="button" class="hd-chip c' + (i % 6) + '" data-ux="' + esc(c.k) + '" onclick="' + c.a + '">' + esc(c.t) + '</button>';
   }).join('');
-
-  function setActive(key) {
-    nav.querySelectorAll('.hd-chip').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-ux') === key);
-    });
-  }
-  setActive('home');
-
-  /* 包裹原有导航函数，同步标签高亮（不改其业务行为） */
-  ['showPage', 'openModule'].forEach(function (fn) {
-    var orig = window[fn];
-    if (typeof orig === 'function') {
-      window[fn] = function () {
-        var r = orig.apply(this, arguments);
-        try {
-          if (fn === 'showPage') setActive(arguments[0] === 'dashboard' ? 'home' : arguments[0]);
-          else setActive(arguments[0]);
-        } catch (e) {}
-        return r;
-      };
-    }
-  });
 
   /* ===== 手写标题 ===== */
   var head = document.createElement('div');
@@ -230,45 +195,33 @@
       '<img class="hd-flower-core" src="' + coreImg + '" alt="">' + labels;
     return el;
   }
-  /* 花瓣 = 主菜单；外圈小蜡笔 = 其余全部模块与常用功能，两个档案都覆盖 */
+  /* 花瓣 = 唯一的主菜单；id 记下它覆盖的模块，供外圈自动去重 */
   var flowerPetals = isShawn ? [
     { t: '首页', a: "showPage('dashboard')" },
-    { t: '数学计算', a: modAct('sx-calc') },
-    { t: '数学思维', a: modAct('sx-math') },
-    { t: '英语语法', a: modAct('sx-eng') },
-    { t: '道法背诵', a: modAct('sx-df') },
+    { t: '数学计算', id: 'sx-calc', a: modAct('sx-calc') },
+    { t: '数学思维', id: 'sx-math', a: modAct('sx-math') },
+    { t: '英语语法', id: 'sx-eng', a: modAct('sx-eng') },
+    { t: '道法背诵', id: 'sx-df', a: modAct('sx-df') },
     { t: '45分钟闯关', a: 'Tutor.startFocus()' },
-    { t: '阅读', a: modAct('read') },
-    { t: '运动', a: modAct('sport') }
+    { t: '阅读', id: 'read', a: modAct('read') },
+    { t: '运动', id: 'sport', a: modAct('sport') }
   ] : [
     { t: '首页', a: "showPage('dashboard')" },
     { t: '口算练习', a: "showPage('paper')" },
     { t: '磨耳朵', a: "showPage('listen')" },
-    { t: '阅读', a: modAct('read') },
-    { t: '运动', a: modAct('sport') },
-    { t: '做家务', a: modAct('chore') },
-    { t: '计算小练', a: modAct('calc') },
-    { t: '思维小练', a: modAct('think') }
+    { t: '阅读', id: 'read', a: modAct('read') },
+    { t: '运动', id: 'sport', a: modAct('sport') },
+    { t: '做家务', id: 'chore', a: modAct('chore') },
+    { t: '计算小练', id: 'calc', a: modAct('calc') },
+    { t: '思维小练', id: 'think', a: modAct('think') }
   ];
-  var flowerSeeds = isShawn ? [
-    { t: '历史背诵', a: modAct('sx-ls') },
-    { t: '地理背诵', a: modAct('sx-dl') },
-    { t: '生物背诵', a: modAct('sx-sw') },
-    { t: '英语词组', a: modAct('sx-oral') },
-    { t: '语文', a: modAct('sx-chin') },
-    { t: '打卡记录', a: 'uxOpenCheckins()' },
-    { t: '错题本', a: 'openWrongBook()' },
-    { t: '成绩 / 试卷', a: "ExamTracker.open('submit')" },
-    { t: '小狐狸答疑', a: 'Tutor.open()' }
-  ] : [
-    { t: '口算练习', a: "showPage('paper')" },
-    { t: '全部绘本', a: "showPage('listen')" },
-    { t: '打卡记录', a: 'uxOpenCheckins()' },
-    { t: '错题本', a: 'openWrongBook()' },
-    { t: '成绩 / 试卷', a: "ExamTracker.open('submit')" },
-    { t: '小狐狸答疑', a: 'Tutor.open()' }
-  ];
-  var coreImg = isShawn ? './assets/shawn-core.png?v=89' : './assets/elsa-core.png?v=89';
+  /* 外圈 = profile.modules 里没进花瓣的「其余科目」，从数据自动生成，不再手写重复清单。
+     工具入口（打卡记录/错题本/成绩试卷/小狐狸答疑）已各归其位，不在这里重复出现。 */
+  var petalIds = {};
+  flowerPetals.forEach(function (p) { if (p.id) petalIds[p.id] = 1; });
+  var flowerSeeds = profile.modules.filter(function (m) { return !petalIds[m.id]; })
+    .map(function (m) { return { t: m.title, a: m.act }; });
+  var coreImg = isShawn ? './assets/shawn-core.png?v=91' : './assets/elsa-core.png?v=91';
   var flower = makeFlower(flowerPetals, coreImg, isShawn ? PAL_SHAWN : PAL_ELSA);
   var seedBar = document.createElement('div');
   seedBar.className = 'hd-flower-seeds';
@@ -407,7 +360,7 @@
       '</div>' +
       '<div class="ux-side">' +
         '<div class="ux-card ux-cream">' +
-          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=89" alt="小狐狸老师"></span>' +
+          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=91" alt="小狐狸老师"></span>' +
           '<div><div class="ux-side-title">小狐狸老师 · 解题思路卡</div><div class="ux-side-sub">流式语音讲题 · 可随时追问</div></div></div>' +
           '<ol class="ux-steps"><li>含 x 的项移到左边，记得变号</li><li>常数项移到右边，合并同类项</li><li>系数化 1，代回检验</li></ol>' +
           '<div class="ux-tipbox">先自己想 30 秒～ 答错自动由小狐狸流式语音讲解，还能一题一题追问。</div>' +
@@ -459,9 +412,11 @@
   /* ===== 组装首页（顺序 = 参考图：胶囊 → 标签 → 标题 → 花盘 → 路径 → 卡片） ===== */
   var dash = document.getElementById('page-dashboard');
   if (dash) {
-    [switcher, nav, head, flower, seedBar, trail, focus].forEach(function (el) {
-      if (el) dash.appendChild(el);
-    });
+    var parts = [switcher, nav, head, flower];
+    if (flowerSeeds.length) parts.push(seedBar);
+    else dash.classList.add('ux-no-seeds');
+    parts.push(trail, focus);
+    parts.forEach(function (el) { if (el) dash.appendChild(el); });
     /* Elsa 推荐书架（具体内容入口，与顶部标签的模块入口不重复） */
     if (!isShawn) {
       var shelf = document.createElement('div');
