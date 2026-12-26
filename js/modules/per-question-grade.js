@@ -20,29 +20,70 @@
     if (mk) mk.textContent = '';
   }
 
+  /* 找到这个输入框对应的「批改本组」所用的同一个答案。
+     返回 { kind: 'num', key } 用 gradeOne 判，{ kind: 'text', key } 用 gradeText 判；
+     找不到时返回 null，调用方不能据此判错。 */
   function resolveKey(inp) {
     var type = inp.getAttribute('data-type');
     var i = parseInt(inp.getAttribute('data-i'), 10);
     if (isNaN(i)) return null;
 
+    /* Shawn 数学思维 / 数学计算：.sm-input[data-g][data-i]，答案在 shawnKeys（同 gradeShawn） */
+    var g = inp.getAttribute('data-g');
+    if (inp.classList.contains('sm-input') && g) {
+      try {
+        if (typeof shawnKeys !== 'undefined' && shawnKeys && shawnKeys[g] && shawnKeys[g][i] !== undefined) {
+          return { kind: 'num', key: shawnKeys[g][i] };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    /* Elsa 思维小练：.think-input[data-type][data-i]，答案在 thinkKeys（同 gradeThink） */
+    if (inp.classList.contains('think-input') && type) {
+      try {
+        if (typeof thinkKeys !== 'undefined' && thinkKeys && thinkKeys[type] && thinkKeys[type][i]) {
+          var tk = thinkKeys[type][i];
+          if (tk.type === 'num' && tk.key) return { kind: 'num', key: tk.key };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    /* Elsa 口算 / 竖式：.ans-input[data-type][data-i]，答案在 currentCalc（同 gradeCalcInputs） */
+    if (type) {
+      try {
+        if (typeof currentCalc !== 'undefined' && currentCalc && currentCalc[type] && currentCalc[type][i]) {
+          return { kind: 'num', key: currentCalc[type][i].key, ans: currentCalc[type][i].ans };
+        }
+      } catch (e) {}
+    }
+
+    /* Shawn 英语语法 / 真题：输入框在 <section id="seN"> / <section id="erN"> 里，答案在 engSecItems（同 gradeEng） */
     try {
-      if (typeof currentCalc !== 'undefined' && currentCalc && type && currentCalc[type] && currentCalc[type][i]) {
-        return { kind: 'num', key: currentCalc[type][i].key, ans: currentCalc[type][i].ans };
+      var sec = inp.closest('section[id]');
+      if (sec && typeof engSecItems !== 'undefined' && engSecItems && engSecItems[sec.id] && engSecItems[sec.id][i]) {
+        var eit = engSecItems[sec.id][i];
+        if (eit.ans !== undefined && eit.ans !== null) return { kind: 'text', key: eit.ans, ans: eit.ans };
+        return null;
       }
     } catch (e) {}
 
-    try {
-      if (typeof paperState !== 'undefined' && paperState && type && paperState[type] && paperState[type][i]) {
-        var it = paperState[type][i];
-        return { kind: 'num', key: it.key || [it.a], ans: it.a };
-      }
-    } catch (e) {}
-
-    try {
-      if (typeof currentThink !== 'undefined' && currentThink && type && currentThink[type] && currentThink[type][i]) {
-        return { kind: 'num', key: currentThink[type][i].key, ans: currentThink[type][i].ans };
-      }
-    } catch (e) {}
+    /* 当前打开的通用模块：英语词组（.ph-input，同 gradeGeneric 的 phrase 分支）及其它 .g-input */
+    if (!type && inp.classList.contains('g-input')) {
+      try {
+        if (typeof curGeneric !== 'undefined' && curGeneric && curGeneric.items && curGeneric.items[i]) {
+          var it = curGeneric.items[i];
+          var kind = curGeneric.cfg && curGeneric.cfg.kind;
+          if (inp.classList.contains('ph-input') || kind === 'phrase' || kind === 'eng' || kind === 'mcq') {
+            if (it.ans !== undefined && it.ans !== null) return { kind: 'text', key: it.ans, ans: it.ans };
+            return null;
+          }
+          if (it.key !== undefined && it.key !== null) return { kind: 'num', key: it.key, ans: it.ans };
+          return null;
+        }
+      } catch (e) {}
+    }
 
     var dataAns = inp.getAttribute('data-ans');
     if (dataAns != null && dataAns !== '') {
@@ -59,6 +100,11 @@
       return;
     }
     var resolved = resolveKey(inp);
+    /* 找不到标准答案时不判定：既不打叉，也不自动加入错题本 */
+    if (!resolved) {
+      clearMark(inp);
+      return;
+    }
     var ok = false;
     if (resolved) {
       if (resolved.kind === 'num' && typeof gradeOne === 'function') {
