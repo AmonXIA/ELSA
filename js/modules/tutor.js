@@ -4,13 +4,13 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=83';
+  var FACE = './assets/fox-teacher.png?v=84';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
     ttsMode: '', ttsBroken: false, ttsAudio: null, ttsEl: null, ttsPending: null,
     messages: [], ctx: null, busy: false, abort: null, photo: null,
-    focus: null, timer: null
+    focus: null, timer: null, full: false
   };
 
   function tuEsc(s) {
@@ -470,6 +470,7 @@
           '<img src="' + FACE + '" alt="小狐狸老师">' +
           '<div class="tu-head-txt"><b>小狐狸老师 · 流式语音讲解</b><span id="tu-status">边生成边读给你听，可随时追问</span></div>' +
           '<button type="button" class="tu-head-btn on" id="tu-voice">🔊 语音开</button>' +
+          '<button type="button" class="tu-head-btn" id="tu-full" title="全屏看题与讲解（识图答疑自动全屏）">⛶ 全屏</button>' +
           '<button type="button" class="tu-head-btn" id="tu-close">✕</button>' +
         '</div>' +
         '<div class="tu-ctx" id="tu-ctx" style="display:none"></div>' +
@@ -502,6 +503,7 @@
       this.classList.toggle('on', state.voiceOn);
       if (!state.voiceOn) stopSpeech();
     });
+    d.querySelector('#tu-full').addEventListener('click', function () { setFull(!state.full); });
     /* 暂停 / 重听 / 试听 / 停止 / 接口设置 / 快捷提问等按钮整行移除：
        抽屉只保留「提问 + 拍题 + 听讲解」，减少孩子端的操作负荷。 */
     /* ===== 拍题：拍照 / 选一张题目照片 → 视觉模型读题 → SSE 流式讲解 + 逐句朗读 ===== */
@@ -676,6 +678,49 @@
     });
   }
 
+  /* ===== 识图答疑全屏：CSS 铺满视口 + 可用的话再调浏览器全屏 API =====
+     全屏时宽屏左右分栏（左看题图、右听讲解），窄屏仍走紧凑上下布局。 */
+  function fsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function overlayRoot() {
+    var d = document.getElementById('tutor-drawer');
+    var f = fsEl();
+    return (f && d && f === d && d.classList.contains('show')) ? d : document.body;
+  }
+  function relocateOverlays() {
+    var root = overlayRoot();
+    ['tu-crop-layer', 'tu-zoom-layer'].forEach(function (id) {
+      var l = document.getElementById(id);
+      if (l && l.parentNode !== root) root.appendChild(l);
+    });
+  }
+  function setFull(on) {
+    var d = document.getElementById('tutor-drawer');
+    if (!d) return;
+    state.full = !!on;
+    d.classList.toggle('full', !!on);
+    d.classList.toggle('photo-mode', !!on && !!state.photo);
+    var b = document.getElementById('tu-full');
+    if (b) {
+      b.textContent = on ? '⤢ 退出全屏' : '⛶ 全屏';
+      b.title = on ? '退出全屏，回到侧边抽屉' : '全屏看题与讲解（识图答疑自动全屏）';
+      b.classList.toggle('on', !!on);
+    }
+    try {
+      if (on && d.classList.contains('show') && !fsEl() && (d.requestFullscreen || d.webkitRequestFullscreen)) {
+        var p = (d.requestFullscreen || d.webkitRequestFullscreen).call(d);
+        if (p && p.catch) p.catch(function () {});
+      } else if (!on && fsEl() && (document.exitFullscreen || document.webkitExitFullscreen)) {
+        var q = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        if (q && q.catch) q.catch(function () {});
+      }
+    } catch (e) { /* 浏览器不支持真全屏时，CSS 全屏已足够 */ }
+    /* 真全屏生效后顶层只渲染该元素，浮层必须挂到它下面才看得见 */
+    setTimeout(relocateOverlays, 0);
+    setTimeout(relocateOverlays, 320);
+  }
+  document.addEventListener('fullscreenchange', relocateOverlays);
+  document.addEventListener('webkitfullscreenchange', relocateOverlays);
+
   /* 拍题模式：本次请求会额外带一张题目照片，历史里只留文字，避免每轮都重发大图 */
   var PHOTO_SYS = '\n用户上传了一张题目照片（可能是框选出来的某一道题）。请先看清照片里的题干、图形、数据和选项，再按下面精简结构讲，只讲重点、别展开太多：' +
     '\n【读题】一句话说清给了什么、求什么；只列最关键的已知条件（几何题写清角度、边长、位置关系），不要抄题干。' +
@@ -693,15 +738,21 @@
     if (bar) {
       if (state.photo) {
         bar.style.display = 'flex';
-        bar.innerHTML = '<img src="' + state.photo + '" alt="题目照片">' +
-          '<span>正在看这张题目照片 · 可以继续打字或语音追问</span>' +
+        bar.innerHTML = '<div class="tu-photo-stage"><img src="' + state.photo + '" alt="题目照片"></div>' +
+          '<span>📷 正在看这张题目照片 · 点图片可放大 · 可以继续打字或语音追问</span>' +
           '<button type="button" id="tu-photo-clear">移除</button>';
         var c = bar.querySelector('#tu-photo-clear');
-        if (c) c.addEventListener('click', function () { state.photo = null; renderPhoto(); });
+        if (c) c.addEventListener('click', function () {
+          state.photo = null;
+          renderPhoto();
+          setFull(false);          /* 离开识图答疑就回到侧边抽屉 */
+        });
       } else { bar.style.display = 'none'; bar.innerHTML = ''; }
     }
     var b = document.getElementById('tu-photo');
     if (b) b.classList.toggle('on', !!state.photo);
+    var d = document.getElementById('tutor-drawer');
+    if (d) d.classList.toggle('photo-mode', !!state.photo && state.full);
   }
   function compressPhoto(file) {
     return new Promise(function (resolve, reject) {
@@ -732,7 +783,9 @@
     state.ctx = null;
     renderCtx(null);
     renderPhoto();
-    document.getElementById('tutor-drawer').classList.add('show');
+    var d = document.getElementById('tutor-drawer');
+    d.classList.add('show');
+    setFull(true);               /* 识图答疑自动全屏，左边看题图、右边听讲解 */
     var box = document.getElementById('tu-msgs');
     box.innerHTML = '';
     state.messages = [{ role: 'system', content: SYS_TUTOR + PHOTO_SYS }];
@@ -757,7 +810,7 @@
       '<button type="button" data-crop="full">用整张</button>' +
       '<button type="button" data-crop="retake">重拍</button>' +
       '<button type="button" class="primary" data-crop="ok">识别这一题</button></div></div>';
-    document.body.appendChild(l);
+    overlayRoot().appendChild(l);
     var stage = l.querySelector('#tu-crop-stage'), box = l.querySelector('#tu-crop-box');
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
     function setBox(x0, y0, x1, y1) {
@@ -865,7 +918,7 @@
     l.innerHTML = '<button type="button" class="tu-zoom-close">✕ 关闭</button>' +
       '<img id="tu-zoom-img" alt="题目照片大图">' +
       '<div class="tu-zoom-tip">点一下图片可以再放大，再点还原</div>';
-    document.body.appendChild(l);
+    overlayRoot().appendChild(l);
     l.addEventListener('click', function (e) {
       var im = l.querySelector('#tu-zoom-img');
       if (e.target === im) { im.classList.toggle('big'); return; }
@@ -1184,6 +1237,7 @@
       renderPhoto();
       unlockSpeech();
       document.getElementById('tutor-drawer').classList.add('show');
+      if (state.photo) setFull(true);   /* 上一次拍的题图还在，继续用全屏看题 */
       if (!state.ctx) {
         renderCtx(null);
         var box = document.getElementById('tu-msgs');
@@ -1219,6 +1273,7 @@
   };
   function closeDrawer() {
     var d = document.getElementById('tutor-drawer');
+    setFull(false);
     if (d) d.classList.remove('show');
     stopSpeech();
   }
