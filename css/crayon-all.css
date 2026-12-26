@@ -215,3 +215,27 @@ body.ux-on :is(.mult-table-title, .mult-row-title, .mult-row-note, .mult-questio
 .pb-table-scroll { max-height: 300px; overflow-y: auto; overflow-x: auto; border: 2px dashed #e5cfa4; border-radius: 14px; }
 .pb-table-scroll .pb-table th { position: sticky; top: 0; background: #fffaf0; z-index: 1; }
 .pb-diag { margin-top: 10px; font-size: 12px; font-weight: 800; color: #8a7659; line-height: 1.7; }
+
+/* ---- 14. 跟读面板：全部跟读完成后解锁「听完整篇」 ---- */
+.sh-all {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 10px 0 12px; padding: 10px 12px;
+  border: 2px dashed #e5cfa4; border-radius: 16px; background: rgba(255, 250, 240, .78);
+}
+.sh-all.unlocked { border-color: #e9b94e; background: #fff6d9; }
+.sh-all-txt { font-size: 12.5px; font-weight: 800; color: #8a7659; line-height: 1.6; }
+.sh-all.unlocked .sh-all-txt { color: #7a5a20; }
+.sh-all-btn {
+  border: 2px solid #d9c6a4; background: #fffaf0; color: #8a7659;
+  border-radius: 999px; padding: 7px 16px; font-family: inherit; font-size: 13px; font-weight: 900;
+  cursor: pointer; box-shadow: 2px 3px 0 #e5d3ae; white-space: nowrap;
+}
+.sh-all-btn.locked { opacity: .85; }
+.sh-all-btn.unlocked {
+  border-color: #c9902c; background: #ffd767; color: #5b4218;
+  box-shadow: 2px 3px 0 #c9902c; animation: shAllPop .5s ease-out;
+}
+.sh-all-btn:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 #c9902c; }
+@keyframes shAllPop { 0% { transform: scale(.85); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+body.ux-on .sh-progress { background: none; color: #8a7659; font-weight: 800; }
+body.ux-on .sh-voice { color: #a2764a; }

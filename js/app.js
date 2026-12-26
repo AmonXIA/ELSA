@@ -4933,7 +4933,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v60 绘本跟读连点不叠加播放·单次播放只响一遍'
+  var BUILD_TAG = '2026-12-26 v61 全部跟读完成解锁听完整篇·连点不叠加播放'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

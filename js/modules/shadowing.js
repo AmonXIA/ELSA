@@ -270,6 +270,49 @@
     }, true);
   }
 
+  /* 全部句子标记已跟读后，解锁「听完整篇」：播放同一条原版童声 MP3 的完整一遍 */
+  function shadowLeftCount() {
+    if (!shadowCur || !shadowSents.length) return 0;
+    var map = shadowDoneMap();
+    return shadowSents.filter(function (_, k) { return !map['a' + shadowCur.n + ':' + k]; }).length;
+  }
+  function shadowRefreshAllBtn() {
+    var btn = document.getElementById('sh-all-btn');
+    var box = document.getElementById('sh-all');
+    if (!btn || !shadowCur) return;
+    var left = shadowLeftCount();
+    var txt = box ? box.querySelector('.sh-all-txt') : null;
+    var mp3 = pad(shadowCur.n) + '.mp3';
+    if (left === 0) {
+      btn.className = 'sh-all-btn unlocked';
+      btn.textContent = '🎧 听完整篇';
+      if (txt) txt.textContent = '🎉 全部跟读完成！来听完整一遍原版童声（' + mp3 + '）';
+      if (box) box.classList.add('unlocked');
+    } else {
+      btn.className = 'sh-all-btn locked';
+      btn.textContent = '🔒 还差 ' + left + ' 句';
+      if (txt) txt.textContent = '🎧 全部句子跟读完成后，解锁完整一遍原版童声（' + mp3 + '）';
+      if (box) box.classList.remove('unlocked');
+    }
+  }
+  function shadowPlayAll() {
+    forceOriginalVoice();
+    if (!shadowCur) return;
+    var left = shadowLeftCount();
+    if (left > 0) {
+      toast('还差 ' + left + ' 句就解锁啦，把每句都点「⬜ 标记已跟读」');
+      return;
+    }
+    shadowStop(true);
+    var url = listenFileUrl(shadowCur.n);
+    if (typeof listenPlayFile === 'function') {
+      // 只播原版固定童声音频，失败也不回退系统/在线 TTS
+      listenPlayFile(shadowCur, function () {
+        toast('原版固定音频缺失：' + url + '（跟读不使用其他音色替代）');
+      });
+    }
+  }
+
   function shadowToggleDone(i) {
     var map = shadowDoneMap();
     var key = 'a' + shadowCur.n + ':' + i;
@@ -284,7 +327,9 @@
     var doneCount = shadowSents.filter(function (_, k) { return !!map['a' + shadowCur.n + ':' + k]; }).length;
     var prog = $('#shadow-progress');
     if (prog) prog.textContent = '本篇已跟读 ' + doneCount + ' / ' + total + ' 句';
+    shadowRefreshAllBtn();
     if (doneCount === total) {
+      toast('🎉 全部跟读完成！已解锁「🎧 听完整篇」');
       var rmap = {};
       try { rmap = JSON.parse(lsGet(SHADOW_REWARD_KEY) || '{}') || {}; } catch (e) {}
       if (!rmap['a' + shadowCur.n]) {
@@ -345,6 +390,10 @@
             ' / ' + shadowSents.length + ' 句</div>' +
         '</div>' +
       '</div>' +
+      '<div class="sh-all" id="sh-all">' +
+        '<span class="sh-all-txt">🎧 全部句子跟读完成后，解锁完整一遍原版童声（' + pad(a.n) + '.mp3）</span>' +
+        '<button type="button" class="sh-all-btn locked" id="sh-all-btn" onclick="window.ElsaShadowing.playAll()">🔒 还差 ' + shadowSents.length + ' 句</button>' +
+      '</div>' +
       '<div class="sh-hint">点「▶ 听原声」听原版固定音频单句，点「🎤 我跟读」录音，再点「🔁 回放对比」；播放始终取自项目自带 ' +
       'listen/audio/' + pad(a.n) + '.mp3，不会用系统或在线语音合成替代。</div>' +
       '<div class="sh-list">' + shadowSents.map(function (s, i) {
@@ -372,11 +421,14 @@
        必须插到它们的真实父节点下，否则 insertBefore 抛错导致跟读面板不出现。 */
     if (firstSec) (firstSec.parentNode || box).insertBefore(panel, firstSec);
     else box.appendChild(panel);
+    shadowRefreshAllBtn();
   }
 
   window.ElsaShadowing = {
     stop: shadowStop,
     playSentence: shadowPlaySentence,
+    playAll: shadowPlayAll,
+    refreshAllBtn: shadowRefreshAllBtn,
     record: shadowRecord,
     compare: shadowCompare,
     toggleDone: shadowToggleDone,
