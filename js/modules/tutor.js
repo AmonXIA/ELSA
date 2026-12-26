@@ -1,0 +1,1182 @@
+/* ===== 小狐狸 AI 流式语音讲解 · 问答式答疑 · 45分钟逐题闯关 =====
+   依赖：复用 app.js 已有的 aiCfg / aiEndpoint / aiPost 设置与错题本存储，
+   题库只读引用 data.js / app.js 的成熟题库，不改动任何题目数据。 */
+(function () {
+  'use strict';
+
+  var FACE = './assets/fox-teacher.png?v=44';
+  var FOCUS_SEC = 45 * 60;
+  var state = {
+    voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
+    ttsMode: '', ttsBroken: false, ttsAudio: null,
+    messages: [], ctx: null, busy: false, abort: null,
+    focus: null, timer: null
+  };
+
+  function tuEsc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function tuToast(m) {
+    try { if (typeof window.toast === 'function') { window.toast(m); return; } } catch (e) {}
+    console.log('[Tutor]', m);
+  }
+  function cfg() {
+    try { if (typeof window.aiCfg === 'function') return window.aiCfg() || {}; } catch (e) {}
+    /* ⚙️ 接口设置保存的是 pk('math_ai_cfg_v1')（带当前孩子后缀），
+       这里必须同时兼容带后缀与不带后缀两种键，否则会误报「还没填接口」。 */
+    try {
+      var raw = localStorage.getItem('math_ai_cfg_v1');
+      if (!raw) {
+        var prof = 'elsa';
+        try {
+          var q = (location.search.match(/[?&]p=(elsa|shawn)\b/) || [])[1];
+          prof = q || localStorage.getItem('elsa_profile_v1') || 'elsa';
+        } catch (e2) {}
+        raw = localStorage.getItem('math_ai_cfg_v1::' + prof);
+      }
+      return JSON.parse(raw || '{}') || {};
+    } catch (e) { return {}; }
+  }
+  function endpoint(u) {
+    try { if (typeof window.aiEndpoint === 'function') return window.aiEndpoint(u); } catch (e) {}
+    var x = (u || 'https://api.openai.com/v1/chat/completions').trim().replace(/\/+$/, '');
+    if (/\/chat\/completions$/.test(x)) return x;
+    if (/\/v\d+$/.test(x)) return x + '/chat/completions';
+    if (/^https?:\/\/[^\/]+$/.test(x)) return x + '/v1/chat/completions';
+    return x + '/chat/completions';
+  }
+  function norm(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/[－—−–ー]/g, '-').replace(/[×✕✖＊]/g, '*').replace(/[÷／⁄∿]/g, '/')
+      .replace(/[＋]/g, '+').replace(/[＝]/g, '=')
+      .replace(/[，,]/g, ',').replace(/[。.]/g, '.')
+      .replace(/\s+/g, '').toLowerCase();
+  }
+
+  /* ============ 语音：按句流式朗读（只用于 AI 讲解，绝不碰绘本原版童声） ============ */
+  function voices() {
+    if (!('speechSynthesis' in window)) return [];
+    try { return window.speechSynthesis.getVoices() || []; } catch (e) { return []; }
+  }
+  function pickZhVoice() {
+    var vs = voices();
+    /* ⚙️ 里明确挑了本机音色就先用它；否则旧逻辑会永远取第一个中文音色（婷婷） */
+    var want = String((cfg().ttsBrowserVoice) || '').trim();
+    if (want) {
+      var hit = vs.filter(function (v) {
+        return v.voiceURI === want || v.name === want || (v.name || '').indexOf(want) >= 0 || (v.voiceURI || '').indexOf(want) >= 0;
+      })[0];
+      if (hit) return hit;
+    }
+    return vs.filter(function (v) { return /^zh/i.test(v.lang || ''); })[0]
+      || vs.filter(function (v) { return /Chinese|中文|普通话|Huihui|Yaoyao|Kangkang|Xiaoxiao|Yunxi|Ting/i.test(v.name || ''); })[0]
+      || null;
+  }
+  /* 朗读音色来源：online=配置优先、browser=只用本机、auto=本机中文音色优先。
+     没显式设置时，只要配过语音服务就默认在线优先，避免本机装了婷婷就永远忽略音色方案。 */
+  function voicePref() {
+    var c = cfg();
+    var p = String(c.ttsPrefer || '').trim();
+    if (p === 'online' || p === 'browser') return p;
+    return (c.ttsVoice || c.ttsUrl || c.ttsKey || c.ttsModel || c.ttsInstructions) ? 'online' : 'auto';
+  }
+  /* Edge 的在线神经中文音色（晓晓 XiaoxiaoNeural / 晓伊 / 云希）经常在页面
+     加载后才由 voiceschanged 补齐，这里等它出现，能直接用上免费、接近真人的中文音色 */
+  try {
+    if ('speechSynthesis' in window && window.speechSynthesis.addEventListener) {
+      window.speechSynthesis.addEventListener('voiceschanged', function () {
+        var zh = pickZhVoice();
+        if (zh && state.ttsMode !== 'online' && voicePref() !== 'online') {
+          var s = document.getElementById('tu-status');
+          if (s) s.textContent = '🔊 已检测到中文音色：' + (zh.name || zh.lang) + '（⚙️ 里可换成在线音色）';
+        }
+      });
+    }
+  } catch (e) {}
+  function pickAnyVoice() {
+    var vs = voices();
+    return vs.filter(function (v) { return v.localService; })[0] || vs[0] || null;
+  }
+  /* 浏览器要求「用户手势」才允许发声；抽屉里任何点击都先解锁一次。
+     同时 resume() 修复 Chrome/Edge 在 cancel() 之后 synthesis 卡在 paused 的问题。 */
+  function unlockSpeech() {
+    try {
+      if (!('speechSynthesis' in window)) return false;
+      var s = window.speechSynthesis;
+      s.resume();
+      if (!state.unlocked) {
+        state.unlocked = true;
+        var u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0; u.rate = 1;
+        try { s.speak(u); } catch (e) {}
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+  var speechGen = 0, speechFailCount = 0;
+  function stopSpeech() {
+    speechGen++;
+    state.queue = []; state.speaking = false; state.ttsBroken = false;
+    /* 每次重新朗读都按最新设置重新决定用在线还是本机，别把上一次的 online 状态带过来 */
+    state.ttsMode = '';
+    sentBuf = ''; chunkBuf = '';
+    try {
+      if (state.ttsAudio) { state.ttsAudio.pause(); state.ttsAudio = null; }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.resume();
+      }
+    } catch (e) {}
+  }
+  function failHint(err) {
+    var e = String(err || '');
+    if (/404|not.?found|HTTP 404/i.test(e)) return '这个服务没有 /audio/speech，在 ⚙️ 里换「硅基流动 CosyVoice2」或「微软晓晓」音色方案';
+    if (/401|403|invalid.*key|unauthor/i.test(e)) return '语音服务的 Key 不对或没权限，检查 ⚙️ 的「语音服务 Key」';
+    if (/Failed to fetch|NetworkError|CORS|Load failed/i.test(e)) return '浏览器跨域被拦（CORS），该服务需允许网页直连，或改用自建音色代理';
+    if (/no-start|synthesis-failed/i.test(e)) return '本机无中文音色，请在 ⚙️ 里选一个中文音色方案（硅基流动 / 微软晓晓），或给 Windows 装中文语音包';
+    if (/no-config/i.test(e)) return '还没填语音服务 Key，在 ⚙️ 里补上（硅基流动的 Key 与聊天接口的 Key 不是同一个）';
+    return '检查 ⚙️ 里的语音模型 / 音色名是否与该服务匹配';
+  }
+  function noteSpeechFail(err) {
+    speechFailCount++;
+    try {
+      var s = document.getElementById('tu-status');
+      /* 之前只放行前 2 次，在线音色失败后状态栏会一直停在旧的 no-start 提示，
+         用户以为「自动切在线」没生效 —— 这里始终显示最新一次的真实原因 */
+      var hint = voicePref() === 'browser'
+        ? '已设「只用本机语音包」：在 ⚙️ 里换一个本机音色，或把朗读音色来源改回在线音色'
+        : failHint(err);
+      if (s) s.textContent = '⚠️ 语音没能播放（' + (err || '未知') + '）：' + hint + '，点「🔈 试听」可复测';
+    } catch (e) {}
+  }
+  /* 浏览器没装中文语音包时的兜底：复用「接口设置」里同一个 OpenAI 兼容服务的
+     /audio/speech（OpenAI / 硅基流动 / 部分兼容网关支持），不需要再加一家 API。 */
+  function ttsUrl(u) {
+    var x = (u || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '').replace(/\/audio\/speech$/, '');
+    if (/\/v\d+$/.test(x)) return x + '/audio/speech';
+    if (/^https?:\/\/[^\/]+$/.test(x)) return x + '/v1/audio/speech';
+    return x + '/audio/speech';
+  }
+  function sttUrl(u) {
+    var x = (u || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '').replace(/\/audio\/(speech|transcriptions)$/, '');
+    if (/\/v\d+$/.test(x)) return x + '/audio/transcriptions';
+    if (/^https?:\/\/[^\/]+$/.test(x)) return x + '/v1/audio/transcriptions';
+    return x + '/audio/transcriptions';
+  }
+  /* 语音服务可以单独配（聊天用 DeepSeek、发音用中文音色服务），
+     不填 ttsUrl / ttsKey 时回退到主接口的 url / key。 */
+  function ttsCfg() {
+    var c = cfg();
+    var mainUrl = String(c.url || '').trim();
+    var voiceUrl = String(c.ttsUrl || mainUrl).trim();
+    /* 语音服务与聊天服务不同源时，绝不能误用聊天接口的 Key 去请求音色服务 */
+    var separate = !!(c.ttsUrl && voiceUrl !== mainUrl);
+    return {
+      url: voiceUrl,
+      key: String(c.ttsKey || (separate ? '' : c.key) || '').trim(),
+      model: String(c.ttsModel || 'gpt-4o-mini-tts').trim(),
+      voice: String(c.ttsVoice || 'coral').trim(),
+      instructions: String(c.ttsInstructions || '').trim(),
+      speed: parseFloat(c.ttsSpeed) || 1,
+      separate: separate
+    };
+  }
+  function ttsAvailable() { var c = ttsCfg(); return !!(c.key && c.url); }
+  function ttsKeyMissing() {
+    var c = ttsCfg();
+    return !!(c.url && c.separate && !c.key && !/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(c.url));
+  }
+  function onlineSpeak(text, cb) {
+    var c = ttsCfg();
+    if (!c.url) { cb(false, 'no-config'); return; }
+    var body = { model: c.model, input: text, voice: c.voice, response_format: 'mp3' };
+    /* instructions 只有 gpt-4o-mini-tts 支持；硅基流动 / Edge-TTS 代理不认这个字段会 400 */
+    if (c.instructions && /gpt-4o-mini-tts/i.test(c.model)) body.instructions = c.instructions;
+    if (c.speed && c.speed !== 1) body.speed = c.speed;
+    fetch(ttsUrl(c.url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (c.key || 'any') },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      if (!res.ok) return res.text().then(function (raw) { throw new Error('HTTP ' + res.status + ' ' + String(raw).slice(0, 80)); });
+      return res.blob();
+    }).then(function (blob) {
+      var a = new Audio(URL.createObjectURL(blob));
+      state.ttsAudio = a;
+      a.onended = function () { if (state.ttsAudio === a) state.ttsAudio = null; cb(true); };
+      a.onerror = function () { cb(false, 'audio-error'); };
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function (e) { cb(false, (e && e.name) || 'play-blocked'); });
+    }).catch(function (e) { cb(false, (e && e.message) || 'tts-failed'); });
+  }
+  function speakNext(attempt) {
+    attempt = attempt || 0;
+    if (!state.voiceOn || state.paused || state.ttsBroken || !state.queue.length) {
+      if (!state.queue.length || state.ttsBroken) state.speaking = false;
+      return;
+    }
+    state.speaking = true;
+    var text = state.queue.shift();
+    var gen = speechGen;
+    var pref = voicePref();
+    /* 单独配了音色服务但没填它的 Key：明确告知，别拿聊天接口的 Key 去撞 401 */
+    if (!state.ttsMode && pref !== 'browser' && !pickZhVoice() && ttsKeyMissing()) {
+      setStatus('⚠️ 已选「' + ttsCfg().model + '」音色，但还没填语音服务 Key：请在 ⚙️ 接口设置里填该服务自己的 Key');
+      state.ttsBroken = true; state.queue = []; state.speaking = false;
+      return;
+    }
+    /* 显式选了「在线音色优先」且配好了语音服务：直接走在线音色，
+       即使本机有中文音色（婷婷）也不能顶掉用户在 ⚙️ 里选的音色方案 */
+    if (!state.ttsMode && pref === 'online' && ttsAvailable()) {
+      state.ttsMode = 'online';
+      setStatus('🔊 正在用「' + ttsCfg().voice + '」在线音色朗读…（⚙️ 接口设置里可换音色）');
+    }
+    /* 本机没有中文音色时直接用在线自然音色：不再先试两次本地合成，
+       否则会先静默 3.6 秒并甩出一句误导性的 no-start 报错 */
+    if (!state.ttsMode && pref !== 'browser' && !pickZhVoice() && ttsAvailable()) {
+      state.ttsMode = 'online';
+      setStatus('🔊 正在用在线中文音色朗读…（⚙️ 接口设置里可换音色）');
+    }
+    if (state.ttsMode === 'online') {
+      onlineSpeak(text, function (ok, err) {
+        if (gen !== speechGen) return;
+        if (!ok) {
+          noteSpeechFail(err);
+          /* 在线音色失败就停下，别每句都重试一遍、把状态栏刷成循环报错 */
+          state.ttsBroken = true; state.queue = []; state.speaking = false;
+          return;
+        }
+        state.ttsBroken = false;
+        speakNext(0);
+      });
+      return;
+    }
+    if (!('speechSynthesis' in window)) {
+      if (ttsAvailable()) { state.ttsMode = 'online'; state.queue.unshift(text); speakNext(0); }
+      else { noteSpeechFail('browser-no-tts'); }
+      return;
+    }
+    var synth = window.speechSynthesis;
+    var u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.03; u.pitch = 1.02; u.volume = 1;
+    var zh = pickZhVoice();
+    if (zh) { u.voice = zh; u.lang = zh.lang || 'zh-CN'; }
+    else {
+      /* 系统没装中文音色时，不能把 lang 硬设成 zh-CN —— Edge/Chrome 会直接
+         synthesis-failed 且完全静音。退回到系统默认音色，还不行就换在线音色。 */
+      var any = pickAnyVoice();
+      if (any) { u.voice = any; u.lang = any.lang || ''; }
+    }
+    var settled = false, timer = null;
+    function settle(ok, err) {
+      if (settled || gen !== speechGen) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (ok) { speakNext(0); return; }
+      noteSpeechFail(err);
+      /* 失败先重试一次（语音列表可能刚加载完）；仍失败且已配接口就切在线音色，
+         绝不能让 state.speaking 卡在 true 导致后续再也不发声 */
+      if (attempt < 1 && state.voiceOn && !state.paused) {
+        state.queue.unshift(text);
+      } else if (pref !== 'browser' && ttsAvailable()) {
+        state.ttsMode = 'online';
+        state.queue.unshift(text);
+        setStatus('🔊 本机语音不可用，已切换在线音色朗读（/audio/speech）');
+      } else {
+        state.ttsBroken = true; state.queue = [];
+      }
+      setTimeout(function () { speakNext(attempt + 1); }, 0);
+    }
+    u.onstart = function () { if (timer) { clearTimeout(timer); timer = null; } };
+    u.onend = function () { settle(true); };
+    u.onerror = function (e) { settle(false, (e && e.error) || 'synthesis-failed'); };
+    try {
+      synth.resume();
+      synth.speak(u);
+      /* 看门狗：speak 被自动播放策略拦截时不会触发任何事件，1.8s 后主动放行队列 */
+      timer = setTimeout(function () {
+        try { synth.cancel(); } catch (e) {}
+        settle(false, 'no-start');
+      }, 1800);
+    } catch (e) { settle(false, 'exception'); }
+  }
+  /* 合并成 45 字以上的段落再合成：一句一次请求会让语调被切成一段一段，
+     听起来特别「机器人」；成段合成才有真人的连贯停顿和语气。 */
+  var sentBuf = '', chunkBuf = '';
+  function pushChunk() {
+    if (!chunkBuf.trim()) return;
+    state.queue.push(chunkBuf.trim());
+    chunkBuf = '';
+    if (!state.speaking && !state.paused && !state.ttsBroken) speakNext();
+  }
+  function feedSpeech(delta, flush) {
+    if (!state.voiceOn) return;
+    sentBuf += String(delta || '');
+    var m;
+    while ((m = sentBuf.match(/^([^。！？!?；;\n]{2,}[。！？!?；;\n])/)) !== null) {
+      chunkBuf += m[1];
+      sentBuf = sentBuf.slice(m[0].length);
+      if (chunkBuf.length >= 45) pushChunk();
+    }
+    /* 长时间没有句末标点也要按块朗读，避免整段憋到最后才出声 */
+    if (!flush && sentBuf.length >= 60) {
+      chunkBuf += sentBuf; sentBuf = ''; pushChunk();
+    }
+    if (flush) { chunkBuf += sentBuf.trim(); sentBuf = ''; pushChunk(); }
+  }
+
+  /* ============ 抽屉 DOM ============ */
+  function ensureUI() {
+    if (document.getElementById('tutor-drawer')) return;
+    var fab = document.createElement('button');
+    fab.id = 'tutor-fab'; fab.type = 'button';
+    fab.innerHTML = '<img src="' + FACE + '" alt="小狐狸老师"><span>小狐狸答疑</span><i class="tu-pulse"></i>';
+    fab.addEventListener('click', function () { Tutor.open(); });
+    document.body.appendChild(fab);
+
+    var d = document.createElement('div');
+    d.id = 'tutor-drawer';
+    d.innerHTML =
+      '<div class="tu-panel" role="dialog" aria-label="小狐狸 AI 答疑">' +
+        '<div class="tu-head">' +
+          '<img src="' + FACE + '" alt="小狐狸老师">' +
+          '<div class="tu-head-txt"><b>小狐狸老师 · 流式语音讲解</b><span id="tu-status">边生成边读给你听，可随时追问</span></div>' +
+          '<button type="button" class="tu-head-btn on" id="tu-voice">🔊 语音开</button>' +
+          '<button type="button" class="tu-head-btn" id="tu-close">✕</button>' +
+        '</div>' +
+        '<div class="tu-ctx" id="tu-ctx" style="display:none"></div>' +
+        '<div class="tu-msgs" id="tu-msgs"></div>' +
+        '<div class="tu-voicebar">' +
+          '<button type="button" id="tu-pause">⏸ 暂停朗读</button>' +
+          '<button type="button" id="tu-replay">🔁 重听本次</button>' +
+          '<button type="button" id="tu-test">🔈 试听</button>' +
+          '<button type="button" id="tu-stop">⏹ 停止朗读</button>' +
+          '<button type="button" id="tu-settings">⚙️ 接口设置</button>' +
+        '</div>' +
+        '<div class="tu-chips" id="tu-chips">' +
+          '<button type="button" data-q="这一步的思路能再说得更慢一点吗？">🐢 慢一点讲</button>' +
+          '<button type="button" data-q="我这一步最容易错在哪？为什么？">⚠️ 我容易错在哪</button>' +
+          '<button type="button" data-q="换一个更简单的例子讲给我听">💡 举个简单例子</button>' +
+          '<button type="button" data-q="出一道同类题，先别给答案">📝 出一道同类题</button>' +
+        '</div>' +
+        '<div class="tu-inputbar">' +
+          '<button type="button" class="tu-mic" id="tu-mic" title="点一下说话，自动转成文字">🎤</button>' +
+          '<button type="button" class="tu-mic" id="tu-mic-online" title="在线听写：录音后用接口设置里的 /audio/transcriptions 识别（浏览器语音不可用时的备用）">🌐</button>' +
+          '<input id="tu-input" type="text" placeholder="点 🎤 说话，或打字追问…" autocomplete="off">' +
+          '<button type="button" id="tu-send">发送 ➤</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(d);
+
+    d.querySelector('#tu-close').addEventListener('click', closeDrawer);
+    d.addEventListener('click', function (e) { if (e.target === d) closeDrawer(); });
+    /* 任何一次真实点击都用来解锁浏览器语音（自动播放策略要求用户手势） */
+    d.addEventListener('click', unlockSpeech, true);
+    d.querySelector('#tu-voice').addEventListener('click', function () {
+      state.voiceOn = !state.voiceOn;
+      this.textContent = state.voiceOn ? '🔊 语音开' : '🔇 语音关';
+      this.classList.toggle('on', state.voiceOn);
+      if (!state.voiceOn) stopSpeech();
+    });
+    d.querySelector('#tu-pause').addEventListener('click', function () {
+      if (!('speechSynthesis' in window)) return;
+      state.paused = !state.paused;
+      this.textContent = state.paused ? '▶ 继续朗读' : '⏸ 暂停朗读';
+      try { state.paused ? window.speechSynthesis.pause() : (window.speechSynthesis.resume(), speakNext()); } catch (e) {}
+    });
+    d.querySelector('#tu-replay').addEventListener('click', function () {
+      var last = '';
+      var msgs = d.querySelectorAll('.tu-msg.ai');
+      if (msgs.length) last = msgs[msgs.length - 1].getAttribute('data-raw') || msgs[msgs.length - 1].textContent;
+      stopSpeech(); state.paused = false;
+      d.querySelector('#tu-pause').textContent = '⏸ 暂停朗读';
+      sentBuf = ''; feedSpeech(last, true);
+    });
+    d.querySelector('#tu-test').addEventListener('click', function () {
+      var ok = unlockSpeech();
+      var zh = pickZhVoice(), any = pickAnyVoice();
+      var pref = voicePref();
+      /* 在线音色不需要浏览器语音包，别被「不支持网页语音」挡住 */
+      if (!ok && !(pref !== 'browser' && ttsAvailable())) { tuToast('这个浏览器不支持网页语音'); return; }
+      stopSpeech(); state.paused = false;
+      var t = d.querySelector('#tu-pause'); if (t) t.textContent = '⏸ 暂停朗读';
+      /* 明确选了在线音色（或配过语音服务）就试听在线音色，
+         即使本机装了中文音色（婷婷）也不能顶掉 ⚙️ 里选的音色方案 */
+      if (pref !== 'browser' && ttsAvailable() && (pref === 'online' || !zh)) {
+        var tc = ttsCfg();
+        state.ttsMode = 'online';
+        setStatus('🔈 正在试听「' + tc.voice + '」（' + ttsUrl(tc.url) + '）');
+        onlineSpeak('你好，我是小狐狸老师。这一步我们先看清题目要问什么，再一步一步来。', function (good, err) {
+          setStatus(good ? '✅ 这个音色正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：' + failHint(err));
+          if (!good) { state.ttsMode = ''; state.ttsBroken = false; }
+        });
+        return;
+      }
+      state.queue.push('你好，我是小狐狸老师，现在给你讲这道题。');
+      setStatus('🔈 正在试听本机音色：' + (zh ? (zh.name || zh.lang) : (any ? (any.name || any.lang) : '系统默认')));
+      speakNext();
+      if (!zh && !any && !ttsAvailable()) setStatus('⚠️ 本机没有任何语音包且未配置接口：请在系统里安装中文语音包，或在 ⚙️ 接口设置里填支持 /audio/speech 的服务');
+    });
+    d.querySelector('#tu-stop').addEventListener('click', stopSpeech);
+    d.querySelector('#tu-settings').addEventListener('click', function () {
+      try { if (typeof window.openAiSettings === 'function') window.openAiSettings(); }
+      catch (e) { tuToast('请在 ⚙️ 里填写接口地址与 API Key'); }
+    });
+    function send() {
+      var inp = d.querySelector('#tu-input'), t = inp.value.trim();
+      if (!t || state.busy) return;
+      inp.value = ''; ask(t);
+    }
+    d.querySelector('#tu-send').addEventListener('click', send);
+    d.querySelector('#tu-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
+    /* ===== 语音转文字：浏览器自带 Web Speech API（Chrome / Edge，无需额外 API Key） ===== */
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var rec = null, recOn = false;
+    var mic = d.querySelector('#tu-mic');
+    var mic2 = d.querySelector('#tu-mic-online');
+    var MIC_TIPS = {
+      'network': '浏览器语音识别要连云端服务，当前网络不通（国内常见）→ 点「🌐 在线听写」',
+      'service-not-allowed': '浏览器语音服务被禁用 → 点「🌐 在线听写」',
+      'not-allowed': '麦克风/语音权限被拒绝 → 点地址栏左侧锁形图标允许',
+      'audio-capture': '没检测到麦克风设备 → 检查系统录音设备',
+      'no-speech': '没听到声音 → 靠近麦克风再试一次',
+      'aborted': '已取消，可重新点 🎤'
+    };
+    function micOff(tip) {
+      recOn = false;
+      mic.classList.remove('on');
+      mic.textContent = '🎤';
+      setStatus(tip || '边生成边读给你听，可随时追问');
+    }
+    function startBrowserRec() {
+      try {
+        rec = new SR();
+        rec.lang = 'zh-CN';
+        rec.continuous = false;
+        rec.interimResults = true;
+        var finalText = '';
+        rec.onresult = function (ev) {
+          var interim = '';
+          for (var i = ev.resultIndex; i < ev.results.length; i++) {
+            var t = ev.results[i][0].transcript;
+            if (ev.results[i].isFinal) finalText += t;
+            else interim += t;
+          }
+          var inp = d.querySelector('#tu-input');
+          inp.value = finalText || interim;
+          setStatus('🎙 正在听… ' + (finalText || interim));
+        };
+        rec.onerror = function (ev) {
+          var err = ev.error || '未知原因';
+          micOff('语音输入不可用：' + err + '。' + (MIC_TIPS[err] || '可直接打字'));
+          tuToast('语音输入失败（' + err + '）：' + (MIC_TIPS[err] || '可直接打字'));
+        };
+        rec.onend = function () {
+          if (!recOn) return;
+          micOff();
+          var inp = d.querySelector('#tu-input');
+          var t = inp.value.trim();
+          if (t) { setStatus('🎙 已转成文字，正在提问…'); setTimeout(function () { send(); }, 350); }
+        };
+        rec.start();
+        recOn = true;
+        mic.classList.add('on');
+        mic.textContent = '⏹';
+        setStatus('🎙 正在听… 说完自动转成文字并提问');
+      } catch (e) {
+        micOff();
+        tuToast('无法启动麦克风：' + (e && e.message ? e.message : '未知错误'));
+      }
+    }
+    if (!SR) {
+      mic.title = '当前浏览器不支持语音输入，请用 Chrome / Edge 打开，或点「🌐 在线听写」';
+      mic.addEventListener('click', function () { tuToast('语音输入需要 Chrome / Edge；也可以点「🌐 在线听写」或直接打字追问'); });
+    } else {
+      mic.addEventListener('click', function () {
+        if (recOn) { try { rec.stop(); } catch (e) {} micOff(); return; }
+        /* 先显式申请麦克风权限：Edge/Chrome 的 webkitSpeechRecognition 常因为
+           站点没拿到录音权限而直接 audio-capture / not-allowed，点了没反应。 */
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) {
+            try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+            startBrowserRec();
+          }).catch(function (e) {
+            micOff('🎤 麦克风权限未开启（' + (e && e.name ? e.name : 'denied') + '）：点地址栏左侧锁形图标允许麦克风，或点「🌐 在线听写」');
+            tuToast('请先允许麦克风权限，再点 🎤 说话');
+          });
+        } else startBrowserRec();
+      });
+    }
+    /* ===== 备用：在线听写（录音 + OpenAI 兼容 /audio/transcriptions）=====
+       浏览器语音识别走云端服务，国内常被拦；这里用同一个接口设置转录，
+       支持 whisper-1 / SenseVoice 等兼容模型，不需要额外一家 API。 */
+    var onlineRec = null, onlineStream = null, onlineChunks = [], onlineOn = false;
+    function onlineOff(tip) {
+      onlineOn = false;
+      mic2.classList.remove('on'); mic2.textContent = '🌐';
+      if (tip) setStatus(tip);
+    }
+    mic2.addEventListener('click', function () {
+      if (onlineOn) { try { onlineRec.stop(); } catch (e) {} return; }
+      var c = cfg();
+      if (!((c.sttKey || c.ttsKey || c.key) && (c.sttUrl || c.ttsUrl || c.url))) { tuToast('在线听写需要先在「⚙️ 接口设置」里填接口地址和 Key'); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+        tuToast('这个浏览器不支持录音；可直接打字追问'); return;
+      }
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        onlineStream = stream; onlineChunks = [];
+        var mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].filter(function (m) {
+          try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; }
+        })[0];
+        onlineRec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        onlineRec.ondataavailable = function (e) { if (e.data && e.data.size) onlineChunks.push(e.data); };
+        onlineRec.onstop = function () {
+          try { onlineStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+          var blob = new Blob(onlineChunks, { type: onlineRec.mimeType || 'audio/webm' });
+          onlineOff();
+          if (!blob.size) { setStatus('没录到声音，再点 🌐 试一次'); return; }
+          setStatus('🌐 正在识别录音…');
+          var fd = new FormData();
+          fd.append('file', blob, 'speech.webm');
+          fd.append('model', c.sttModel || 'whisper-1');
+          fetch(sttUrl(String(c.sttUrl || c.ttsUrl || c.url || '').trim()), {
+            method: 'POST', headers: { 'Authorization': 'Bearer ' + (c.sttKey || c.ttsKey || c.key || 'any') }, body: fd
+          }).then(function (r) {
+            if (!r.ok) return r.text().then(function (t) { throw new Error('HTTP ' + r.status + ' ' + String(t).slice(0, 80)); });
+            return r.json();
+          }).then(function (j) {
+            var t = j.text || (j.data && j.data.text) || '';
+            if (!t) throw new Error('识别结果为空');
+            d.querySelector('#tu-input').value = t;
+            setStatus('🌐 已转成文字，正在提问…');
+            setTimeout(function () { send(); }, 350);
+          }).catch(function (e) {
+            setStatus('🌐 在线听写失败：' + ((e && e.message) || e) + '，可直接打字');
+            tuToast('在线听写失败，检查接口是否支持 /audio/transcriptions 与 CORS');
+          });
+        };
+        onlineRec.start();
+        onlineOn = true;
+        mic2.classList.add('on'); mic2.textContent = '⏹';
+        setStatus('🌐 正在录音… 再点一下结束并识别（最长 15 秒）');
+        setTimeout(function () {
+          if (onlineOn && onlineRec && onlineRec.state === 'recording') { try { onlineRec.stop(); } catch (e) {} }
+        }, 15000);
+      }).catch(function (e) {
+        tuToast('拿不到麦克风权限：' + ((e && e.name) || 'denied'));
+        setStatus('⚠️ 麦克风权限未开启：点地址栏锁形图标允许后重试');
+      });
+    });
+    d.querySelector('#tu-chips').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-q]');
+      if (b && !state.busy) ask(b.getAttribute('data-q'));
+    });
+  }
+
+  function setStatus(s) { var el = document.getElementById('tu-status'); if (el) el.textContent = s; }
+  function addMsg(role, text, raw) {
+    var box = document.getElementById('tu-msgs');
+    var el = document.createElement('div');
+    el.className = 'tu-msg ' + (role === 'me' ? 'me' : role === 'err' ? 'err' : role === 'sys' ? 'sys' : 'ai');
+    if (raw !== undefined) el.setAttribute('data-raw', raw);
+    if (role === 'ai') el.innerHTML = '<span class="tu-badge">🦊 小狐狸</span><span class="tu-body"></span><i class="tu-caret"></i>';
+    else el.textContent = text;
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+    return el;
+  }
+  function appendDelta(el, delta) {
+    var body = el.querySelector('.tu-body') || el;
+    body.textContent += delta;
+    var box = document.getElementById('tu-msgs');
+    if (box) box.scrollTop = box.scrollHeight;
+  }
+  function finishMsg(el) {
+    var c = el.querySelector('.tu-caret'); if (c) c.remove();
+    var body = el.querySelector('.tu-body');
+    if (body) el.setAttribute('data-raw', body.textContent);
+  }
+
+  /* ============ SSE 流式请求 ============ */
+  async function streamChat(messages, onDelta) {
+    var c = cfg();
+    if (!c.key) {
+      try { if (typeof window.openAiSettings === 'function') window.openAiSettings(); } catch (e) {}
+      throw new Error('还没填接口地址和 API Key。点「⚙️ 接口设置」填一次即可（沿用原有设置）。');
+    }
+    var ctrl = new AbortController();
+    state.abort = ctrl;
+    var body = {
+      model: c.model || 'gpt-4o-mini', stream: true, temperature: 0.4, max_tokens: 900,
+      enable_thinking: false, thinking: { type: 'disabled' }, messages: messages
+    };
+    var res;
+    try {
+      res = await fetch(endpoint(c.url), {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
+        body: JSON.stringify(body)
+      });
+    } catch (e) {
+      throw new Error('连不上接口（' + (e && e.name ? e.name : 'network') + '）。检查网络、接口地址，或服务是否允许网页直连（CORS）。');
+    }
+    if (!res.ok) {
+      var rawErr = await res.text().catch(function () { return ''; });
+      throw new Error('接口返回 HTTP ' + res.status + '：' + rawErr.slice(0, 220));
+    }
+    if (!res.body || !res.body.getReader) {
+      var j = await res.json().catch(function () { return {}; });
+      var t = (j.choices && j.choices[0] && ((j.choices[0].message && j.choices[0].message.content) || j.choices[0].text)) || '';
+      if (t) onDelta(String(t));
+      return String(t).trim();
+    }
+    var reader = res.body.getReader(), dec = new TextDecoder('utf-8'), buf = '', full = '', got = false;
+    while (true) {
+      var chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, { stream: true });
+      var lines = buf.split(/\r?\n/); buf = lines.pop() || '';
+      for (var i = 0; i < lines.length; i++) {
+        var ln = lines[i].trim();
+        if (!ln || ln.indexOf('data:') !== 0) continue;
+        var p = ln.slice(5).trim();
+        if (p === '[DONE]') continue;
+        var d = null;
+        try { d = JSON.parse(p); } catch (e) { continue; }
+        var delta = '';
+        try {
+          var ch = d.choices && d.choices[0];
+          delta = (ch && ch.delta && (ch.delta.content || ch.delta.reasoning_content)) ||
+                  (ch && ch.text) || '';
+        } catch (e) {}
+        if (delta) { got = true; full += delta; onDelta(delta); }
+      }
+    }
+    if (buf.trim().indexOf('data:') === 0) {
+      try {
+        var d2 = JSON.parse(buf.trim().slice(5));
+        var t2 = d2.choices && d2.choices[0] && d2.choices[0].message && d2.choices[0].message.content;
+        if (t2 && !got) { full += t2; onDelta(t2); }
+      } catch (e) {}
+    }
+    if (!got) {
+      // 部分兼容接口不支持 stream 参数，但返回了普通 JSON
+      var all = await res.clone().text().catch(function () { return ''; });
+      try {
+        var j2 = JSON.parse(all);
+        var t3 = j2.choices && j2.choices[0] && ((j2.choices[0].message && j2.choices[0].message.content) || j2.choices[0].text);
+        if (t3) { full += t3; onDelta(t3); }
+      } catch (e) {}
+    }
+    return full.trim();
+  }
+
+  var SYS_TUTOR = '你是「小狐狸老师」，给初中生用口语化中文讲题。必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
+    '要「慢一点」就把步骤拆得更细并放慢节奏；要「简单例子」就换一个全新的生活化例子；要「同类题」就只出一道同类题且先不给答案；' +
+    '要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路。' +
+    '用 3~6 句短句，不要寒暄，不要 Markdown 标题，不要 LaTeX，分数写成 1/3；回答只输出讲解正文。';
+
+  function buildContextBlock(ctx) {
+    if (!ctx || !ctx.q) return '';
+    return '【当前题目】' + ctx.q +
+      (ctx.options && ctx.options.length ? '\n【选项】' + ctx.options.join(' / ') : '') +
+      (ctx.answer !== undefined && ctx.answer !== '' ? '\n【正确答案】' + ctx.answer : '') +
+      (ctx.student ? '\n【学生作答】' + ctx.student : '') +
+      (ctx.exp ? '\n【参考解析】' + ctx.exp : '') +
+      (ctx.topic ? '\n【所属知识点】' + ctx.topic : '');
+  }
+  function renderCtx(ctx) {
+    var el = document.getElementById('tu-ctx');
+    if (!ctx || !ctx.q) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.innerHTML = '<div class="tu-ctx-label">📌 正在讲这一题 · ' + tuEsc(ctx.topic || '错题讲解') + '</div>' +
+      '<div class="tu-ctx-q">' + tuEsc(ctx.q) + '</div>' +
+      '<div class="tu-ctx-meta">' +
+        (ctx.answer !== undefined && ctx.answer !== '' ? '正确答案：' + tuEsc(ctx.answer) : '') +
+        (ctx.student ? ' ｜ 你的答案：' + tuEsc(ctx.student) : '') + '</div>';
+  }
+  /* 只丢最早的整轮问答，永远保留 index 0 的 system（题目上下文） */
+  function trimHistory() {
+    while (state.messages.length > 13) state.messages.splice(1, 2);
+  }
+  async function ask(question, autoExplain) {
+    if (state.busy) return;
+    state.busy = true;
+    speechFailCount = 0;
+    stopSpeech(); state.paused = false; unlockSpeech();
+    var pauseBtn = document.getElementById('tu-pause'); if (pauseBtn) pauseBtn.textContent = '⏸ 暂停朗读';
+    setStatus('正在流式生成并逐句朗读…');
+    /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
+    var userText = autoExplain
+      ? '请先一句话点明这道题的解题思路，再逐步说清关键步骤，最后指出最容易错的一个点。'
+      : String(question || '').trim();
+    if (!userText) userText = '请用一句话问我具体想问哪一科、哪一步。';
+    if (!state.messages || !state.messages.length) {
+      state.messages = [{ role: 'system', content: SYS_TUTOR + (buildContextBlock(state.ctx) ? '\n\n' + buildContextBlock(state.ctx) : '') }];
+    }
+    var userIdx = state.messages.length;
+    state.messages.push({ role: 'user', content: userText });
+    trimHistory();
+    if (userIdx >= state.messages.length) userIdx = state.messages.length - 1;
+    try {
+      /* 顺序：先显示「我的提问」，回答气泡创建在它下方，边生成边往下填 */
+      if (!autoExplain && question) addMsg('me', question);
+      var el = addMsg('ai', '');
+      var pending = '';
+      sentBuf = ''; chunkBuf = '';
+      var full = await streamChat(state.messages, function (delta) {
+        pending += delta;
+        appendDelta(el, delta);
+        feedSpeech(delta, false);
+      });
+      feedSpeech('', true);
+      finishMsg(el);
+      if (!full) {
+        state.messages.splice(userIdx, 1);
+        el.setAttribute('class', 'tu-msg err');
+        el.textContent = '🦊 模型没有返回内容。请点「⚙️ 接口设置」检查接口与模型（关闭思考模式，或换个支持中文的模型）。';
+      } else {
+        state.messages.push({ role: 'assistant', content: full });
+        trimHistory();
+      }
+      setStatus(speechFailCount
+        ? '⚠️ 讲解已生成，但语音没播放：点「🔈 试听」检查浏览器语音包 / 自动播放设置'
+        : '讲完啦～ 可以继续追问，或点「🔁 重听本次」');
+    } catch (e) {
+      if (state.messages[userIdx] && state.messages[userIdx].role === 'user') state.messages.splice(userIdx, 1);
+      finishMsg(el);
+      el.setAttribute('class', 'tu-msg err');
+      el.textContent = '🦊 ' + (e && e.message ? e.message : String(e));
+      var em = (e && e.message) ? String(e.message) : String(e);
+      /* 只有「确实没配置」才提示去填接口；401/CORS/网络失败要说清真实原因，
+         否则用户会误以为自己填过的 API 配置丢了。 */
+      setStatus(/还没填接口|接口地址和 API Key/.test(em)
+        ? '需要配置接口：点「⚙️ 接口设置」'
+        : '⚠️ 接口调用失败（配置还在）：' + em.slice(0, 70));
+    } finally {
+      state.busy = false; state.abort = null;
+    }
+  }
+
+  /* ============ 公共入口 ============ */
+  var Tutor = {
+    open: function () {
+      ensureUI();
+      unlockSpeech();
+      document.getElementById('tutor-drawer').classList.add('show');
+      if (!state.ctx) {
+        renderCtx(null);
+        var box = document.getElementById('tu-msgs');
+        if (!box.children.length) {
+          addMsg('sys', '点开错题、或在 45 分钟闯关里答错，小狐狸会自动流式语音讲题。也可以直接在这里输入问题追问～');
+          state.messages = [{ role: 'system', content: SYS_TUTOR + '\n若没有具体题目，就先做自我介绍并问孩子想问哪一科。' }];
+        }
+      }
+      var inp = document.getElementById('tu-input');
+      if (inp) setTimeout(function () { inp.focus(); }, 120);
+    },
+    openFor: function (ctx, autoAsk) {
+      ensureUI();
+      state.ctx = ctx || null;
+      renderCtx(state.ctx);
+      document.getElementById('tutor-drawer').classList.add('show');
+      var box = document.getElementById('tu-msgs');
+      box.innerHTML = '';
+      var ctxBlock = buildContextBlock(state.ctx);
+      state.messages = [{ role: 'system', content: SYS_TUTOR + (ctxBlock ? '\n\n' + ctxBlock : '') }];
+      addMsg('sys', state.ctx && state.ctx.q ? '🦊 已带上题目上下文，开始流式语音讲解…' : '🦊 有问题直接问小狐狸～');
+      if (autoAsk !== false && ctxBlock) ask('', true);
+    },
+    close: closeDrawer,
+    startFocus: function (poolKey) { startFocus(poolKey); }
+  };
+  function closeDrawer() {
+    var d = document.getElementById('tutor-drawer');
+    if (d) d.classList.remove('show');
+    stopSpeech();
+  }
+  window.Tutor = Tutor;
+
+  /* ============ 题库抽取（只读引用成熟题库） ============ */
+  function shuffle(a) {
+    a = a.slice();
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  }
+  function genFrom(poolKey, n) {
+    var out = [];
+    try {
+      var pools = (typeof window.SHAWN_POOLS !== 'undefined') ? window.SHAWN_POOLS : (typeof SHAWN_POOLS !== 'undefined' ? SHAWN_POOLS : null);
+      var fns = pools && pools[poolKey];
+      if (!fns || !fns.length) return out;
+      for (var i = 0; i < n; i++) {
+        var fn = fns[Math.floor(Math.random() * fns.length)];
+        var p = fn();
+        if (!p || !p.q) continue;
+        out.push({ q: String(p.q), answer: String(p.ans !== undefined ? p.ans : (p.key && p.key[0] !== undefined ? p.key[0] : '')), exp: p.exp || '', options: null, kind: 'input' });
+      }
+    } catch (e) {}
+    return out;
+  }
+  function bankOptions() {
+    var opts = [
+      { key: 'mathcalc:rational', label: '数学计算 · 有理数500题' },
+      { key: 'mathcalc:expr', label: '数学计算 · 整式运算' },
+      { key: 'mathcalc:clever', label: '数学计算 · 巧算速算' }
+    ];
+    try {
+      var types = (typeof window.SHAWN_TYPES !== 'undefined') ? window.SHAWN_TYPES : (typeof SHAWN_TYPES !== 'undefined' ? SHAWN_TYPES : []);
+      types.forEach(function (t) { opts.push({ key: 'type:' + t.pool, label: '数学思维 · ' + t.title }); });
+    } catch (e) {}
+    opts.push({ key: 'eng:items', label: '英语语法 · 译林易错题库' });
+    opts.push({ key: 'eng:real', label: '英语 · 中考真题精选' });
+    opts.push({ key: 'recite:df', label: '道法背诵' });
+    opts.push({ key: 'recite:ls', label: '历史背诵' });
+    opts.push({ key: 'recite:dl', label: '地理背诵' });
+    opts.push({ key: 'recite:sw', label: '生物背诵' });
+    opts.push({ key: 'chin', label: '语文 · 知识点与古文' });
+    return opts;
+  }
+  function poolLabel(key) {
+    var all = bankOptions();
+    for (var i = 0; i < all.length; i++) if (all[i].key === key) return all[i].label;
+    return key;
+  }
+  function buildPool(key) {
+    var out = [];
+    try {
+      if (key === 'mathcalc:rational' && typeof RATIONAL500 !== 'undefined') {
+        out = shuffle(RATIONAL500).slice(0, 60).map(function (p) {
+          return { q: p.q, answer: String(p.ans || (p.key && p.key[0]) || ''), exp: '', options: null, kind: 'input' };
+        });
+      } else if (key.indexOf('mathcalc:') === 0) {
+        out = genFrom(key.slice(9), 40);
+      } else if (key.indexOf('type:') === 0) {
+        out = genFrom(key.slice(5), 40);
+      } else if (key === 'eng:items' && typeof ENG_ITEMS !== 'undefined') {
+        out = shuffle(ENG_ITEMS).slice(0, 60).map(function (p) {
+          return { q: p.q, answer: String(p.ans), exp: p.exp || '', options: p.options || null, kind: p.options ? 'choice' : 'input' };
+        });
+      } else if (key === 'eng:real') {
+        var real = [];
+        ['ENG_REAL', 'ENG_REAL_BATCH2', 'ENG_REAL_BATCH3', 'ENG_REAL_BATCH4'].forEach(function (name) {
+          try { var arr = (typeof window[name] !== 'undefined') ? window[name] : (typeof eval(name) !== 'undefined' ? eval(name) : []); real = real.concat(arr || []); } catch (e) {}
+        });
+        var items = [];
+        real.forEach(function (g) { (g.items || []).forEach(function (p) { items.push(p); }); });
+        out = shuffle(items).slice(0, 60).map(function (p) {
+          return { q: p.q, answer: String(p.ans), exp: p.exp || '', options: p.options || null, kind: p.options ? 'choice' : 'input' };
+        });
+      } else if (key.indexOf('recite:') === 0) {
+        var bank = (typeof RECITE_BANKS !== 'undefined') && RECITE_BANKS[key.slice(7)];
+        if (bank && bank.terms) {
+          var flat = [];
+          Object.keys(bank.terms).forEach(function (tk) {
+            (bank.terms[tk].units || []).forEach(function (u) {
+              (u.i || []).forEach(function (pair) { if (pair && pair[0]) flat.push({ q: pair[0], answer: String(pair[1] || ''), topic: (bank.name || '') + ' · ' + u.n }); });
+            });
+          });
+          out = shuffle(flat).slice(0, 60).map(function (p) { p.exp = ''; p.options = null; p.kind = 'recite'; return p; });
+        }
+      } else if (key === 'chin') {
+        var ci = [];
+        ['CHIN_BANK', 'CHIN_7', 'CHIN_8', 'CHIN_9'].forEach(function (name) {
+          try { var arr = (typeof window[name] !== 'undefined') ? window[name] : (typeof eval(name) !== 'undefined' ? eval(name) : []); ci = ci.concat(arr || []); } catch (e) {}
+        });
+        out = shuffle(ci).slice(0, 60).map(function (p) {
+          return { q: p.q, answer: String(p.a || p.ans || ''), exp: '', options: null, kind: 'recite' };
+        });
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  /* ============ 45 分钟逐题闯关 ============ */
+  function ensureFocusUI() {
+    if (document.getElementById('tutor-focus')) return;
+    var f = document.createElement('div');
+    f.id = 'tutor-focus';
+    f.innerHTML = '<div class="tf-wrap">' +
+      '<div class="tf-top">' +
+        '<div class="tf-title"><img src="' + FACE + '" alt="小狐狸老师"><span>45 分钟专注闯关 · 一题一题过</span></div>' +
+        '<div class="tf-spacer"></div>' +
+        '<div class="tf-clock" id="tf-clock">45:00</div>' +
+        '<button type="button" class="tf-btn ghost" id="tf-ask">🦊 自由追问</button>' +
+        '<button type="button" class="tf-btn" id="tf-finish">结束并总结</button>' +
+        '<button type="button" class="tf-btn ghost" id="tf-exit">✕</button>' +
+      '</div>' +
+      '<div class="tf-bar">' +
+        '<label for="tf-pool">题库范围</label><select id="tf-pool"></select>' +
+        '<span class="tf-stat" id="tf-stat">第 0 题 · ✔ 0 · ✘ 0</span>' +
+        '<button type="button" class="tf-btn ghost" id="tf-skip">换一题 ↻</button>' +
+      '</div>' +
+      '<div class="tf-progress"><i id="tf-bar" style="width:0%"></i></div>' +
+      '<div id="tf-stage"></div>' +
+    '</div>';
+    document.body.appendChild(f);
+    var sel = f.querySelector('#tf-pool');
+    bankOptions().forEach(function (o) {
+      var op = document.createElement('option'); op.value = o.key; op.textContent = o.label; sel.appendChild(op);
+    });
+    sel.addEventListener('change', function () { startFocus(this.value); });
+    f.querySelector('#tf-exit').addEventListener('click', function () { f.classList.remove('show'); stopFocusTimer(); });
+    f.querySelector('#tf-finish').addEventListener('click', finishFocus);
+    f.querySelector('#tf-skip').addEventListener('click', function () {
+      if (!state.focus) return;
+      state.focus.idx++; state.focus.skipped++;
+      renderQuestion();
+    });
+    f.querySelector('#tf-ask').addEventListener('click', function () { Tutor.open(); });
+  }
+  function stopFocusTimer() {
+    if (state.timer) { clearInterval(state.timer); state.timer = null; }
+  }
+  function startFocus(poolKey) {
+    ensureUI(); ensureFocusUI();
+    var key = poolKey || document.getElementById('tf-pool').value || 'mathcalc:rational';
+    document.getElementById('tf-pool').value = key;
+    stopFocusTimer(); stopSpeech();
+    var qs = buildPool(key);
+    if (!qs.length) { tuToast('这个题库暂时读不到题目，换一个试试'); return; }
+    state.focus = {
+      key: key, label: poolLabel(key), qs: qs, idx: 0, start: Date.now(), left: FOCUS_SEC,
+      results: [], answered: false, sel: null, skipped: 0, streak: 0, best: 0
+    };
+    document.getElementById('tutor-focus').classList.add('show');
+    document.getElementById('tutor-drawer').classList.remove('show');
+    state.timer = setInterval(function () {
+      if (!state.focus) return;
+      state.focus.left--;
+      var mm = String(Math.floor(Math.max(0, state.focus.left) / 60)).padStart(2, '0');
+      var ss = String(Math.max(0, state.focus.left) % 60).padStart(2, '0');
+      var el = document.getElementById('tf-clock'); if (el) el.textContent = mm + ':' + ss;
+      if (state.focus.left <= 0) finishFocus();
+    }, 1000);
+    renderQuestion();
+  }
+  function updateFocusStat() {
+    var f = state.focus; if (!f) return;
+    var ok = f.results.filter(function (r) { return r.ok; }).length;
+    var no = f.results.length - ok;
+    var el = document.getElementById('tf-stat');
+    if (el) el.textContent = '第 ' + (Math.min(f.idx + 1, f.qs.length)) + ' / ' + f.qs.length + ' 题 · ✔ ' + ok + ' · ✘ ' + no;
+    var bar = document.getElementById('tf-bar');
+    if (bar) bar.style.width = Math.round((f.results.length / Math.max(1, f.qs.length)) * 100) + '%';
+  }
+  function renderQuestion() {
+    var f = state.focus; if (!f) return;
+    var stage = document.getElementById('tf-stage');
+    if (f.idx >= f.qs.length) { finishFocus(); return; }
+    var q = f.qs[f.idx];
+    f.answered = false; f.sel = null;
+    updateFocusStat();
+    var optsHtml = '';
+    if (q.kind === 'choice' && q.options && q.options.length) {
+      optsHtml = '<div class="tf-options">' + q.options.map(function (o, i) {
+        return '<button type="button" class="tf-opt" data-opt="' + tuEsc(o) + '">' +
+          String.fromCharCode(65 + i) + '. ' + tuEsc(o) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="tf-actions"><button type="button" class="tf-btn ink" id="tf-submit">提交答案 ✓</button></div>';
+    } else if (q.kind === 'recite') {
+      optsHtml = '<div class="tf-input-row"><button type="button" class="tf-btn green ink" id="tf-recite-ok">✅ 我背对了</button>' +
+        '<button type="button" class="tf-btn ink" id="tf-recite-no">🤔 没背出来，看答案</button></div>';
+    } else {
+      optsHtml = '<div class="tf-input-row"><input class="tf-input" id="tf-ans" type="text" placeholder="输入你的答案，按回车提交" autocomplete="off">' +
+        '<button type="button" class="tf-btn ink" id="tf-submit">提交答案 ✓</button></div>';
+    }
+    stage.innerHTML = '<div class="tf-card">' +
+      '<div class="tf-kicker"><span>' + tuEsc(f.label) + '</span><span>' + (q.topic ? tuEsc(q.topic) : (q.kind === 'recite' ? '背诵自评' : q.kind === 'choice' ? '选择题' : '填空题')) + '</span></div>' +
+      '<div class="tf-q">' + tuEsc(q.q) + '</div>' + optsHtml +
+      '<div id="tf-verdict"></div>' +
+    '</div>';
+
+    var bind = stage.querySelectorAll('.tf-opt');
+    bind.forEach(function (b) {
+      b.addEventListener('click', function () {
+        bind.forEach(function (x) { x.classList.remove('sel'); });
+        b.classList.add('sel'); f.sel = b.getAttribute('data-opt');
+      });
+    });
+    var choiceSubmit = stage.querySelector('#tf-submit');
+    if (choiceSubmit) choiceSubmit.addEventListener('click', function () { judge(f.sel); });
+    var inp = stage.querySelector('#tf-ans');
+    if (inp) {
+      inp.focus();
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') judge(inp.value); });
+      stage.querySelector('#tf-submit').addEventListener('click', function () { judge(inp.value); });
+    }
+    var okBtn = stage.querySelector('#tf-recite-ok');
+    if (okBtn) {
+      okBtn.addEventListener('click', function () { judge('__RECITE_OK__'); });
+      stage.querySelector('#tf-recite-no').addEventListener('click', function () { judge('__RECITE_NO__'); });
+    }
+  }
+  function judge(stu) {
+    var f = state.focus; if (!f || f.answered) return;
+    var q = f.qs[f.idx];
+    var ok, shown = stu;
+    if (q.kind === 'recite') {
+      ok = stu === '__RECITE_OK__';
+      shown = ok ? '背诵通过' : '没背出来';
+    } else if (q.kind === 'choice') {
+      if (!f.sel && !stu) { tuToast('先选一个答案'); return; }
+      ok = norm(f.sel || stu) === norm(q.answer);
+      shown = f.sel || stu;
+    } else {
+      if (!String(stu || '').trim()) { tuToast('先写下你的答案'); return; }
+      ok = norm(stu) === norm(q.answer);
+    }
+    f.answered = true;
+    f.streak = ok ? f.streak + 1 : 0;
+    if (f.streak > f.best) f.best = f.streak;
+    f.results.push({ q: q.q, answer: q.answer, student: shown, ok: ok, exp: q.exp || '', topic: q.topic || f.label });
+    updateFocusStat();
+
+    var v = document.getElementById('tf-verdict');
+    v.innerHTML = '<div class="tf-verdict ' + (ok ? 'ok' : 'no') + '">' +
+      '<b>' + (ok ? '✅ 答对了！思路保持住' : '❌ 这题要回炉，看看小狐狸怎么讲') + '</b>' +
+      '<div class="tf-exp">正确答案：<b>' + tuEsc(q.answer) + '</b>' +
+      (q.exp ? '<br>解析：' + tuEsc(q.exp) : '') + '</div>' +
+      '<div class="tf-tutor-line">' +
+        '<button type="button" id="tf-tutor-explain">🔊 小狐狸流式语音讲解' + (ok ? '' : '（错题）') + '</button>' +
+        '<button type="button" id="tf-next">' + (f.idx + 1 >= f.qs.length ? '查看本轮总结 →' : '下一题 →') + '</button>' +
+      '</div></div>';
+    document.querySelectorAll('.tf-opt').forEach(function (b) {
+      if (norm(b.getAttribute('data-opt')) === norm(q.answer)) b.classList.add('right');
+      else if (b.classList.contains('sel') && !ok) b.classList.add('wrong');
+    });
+    var inp = document.getElementById('tf-ans'); if (inp) inp.disabled = true;
+    document.getElementById('tf-tutor-explain').addEventListener('click', function () {
+      Tutor.openFor({
+        q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label,
+        options: q.options || null
+      }, true);
+    });
+    document.getElementById('tf-next').addEventListener('click', function () {
+      f.idx++;
+      if (f.idx >= f.qs.length) finishFocus(); else renderQuestion();
+    });
+    if (!ok) {
+      // 错题自动弹出小狐狸流式语音讲解（不打断看题，可随时关）
+      Tutor.openFor({ q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label, options: q.options || null }, true);
+    }
+  }
+  function saveWrongItems(list, quiet) {
+    /* wrongBook 是 app.js 里的顶层 let，不是 window 属性；
+       必须走 app.js 暴露的 addWrongItems，否则 typeof window.wrongBook === 'undefined' 会直接静默返回。 */
+    try {
+      if (typeof window.addWrongItems === 'function') { window.addWrongItems(list, quiet); return; }
+    } catch (e) { tuToast('加入错题本失败：' + (e && e.message ? e.message : e)); return; }
+    /* 兜底：直接写当前孩子的错题本存储键 */
+    try {
+      var prof = (location.search.match(/[?&]p=(elsa|shawn)\b/) || [])[1] || localStorage.getItem('elsa_profile_v1') || 'elsa';
+      var key = 'sxmath_wrongbook_v1::' + prof;
+      var book = JSON.parse(localStorage.getItem(key) || '[]') || [];
+      var added = 0;
+      (list || []).forEach(function (r) {
+        if (!r || !r.q || book.some(function (w) { return w.q === r.q; })) return;
+        book.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关', q: r.q, a: r.answer, time: new Date().toLocaleString() });
+        added++;
+      });
+      if (added) {
+        localStorage.setItem(key, JSON.stringify(book));
+        if (typeof window.updateWrongBadge === 'function') window.updateWrongBadge();
+        if (typeof window.renderWrongBook === 'function') window.renderWrongBook();
+      }
+      if (!quiet) tuToast(added ? '已把 ' + added + ' 道错题加入错题本' : '这些错题已经在错题本里了');
+    } catch (e) { tuToast('加入错题本失败：' + (e && e.message ? e.message : e)); }
+  }
+  function finishFocus() {
+    var f = state.focus; if (!f) return;
+    stopFocusTimer();
+    var done = f.results.length;
+    var ok = f.results.filter(function (r) { return r.ok; }).length;
+    var wrongs = f.results.filter(function (r) { return !r.ok; });
+    var rate = done ? Math.round(ok / done * 100) : 0;
+    var mins = Math.max(1, Math.round((Date.now() - f.start) / 60000));
+    var topics = {};
+    wrongs.forEach(function (r) { topics[r.topic] = (topics[r.topic] || 0) + 1; });
+    var weak = Object.keys(topics).sort(function (a, b) { return topics[b] - topics[a]; });
+    var advice = rate >= 85 ? '掌握得很稳，明天把错题里的 ' + wrongs.length + ' 题回炉一遍，再加点新题量。'
+      : rate >= 60 ? '基础思路有了，重点看下面薄弱知识点，先听小狐狸语音讲解，再各做 3 道同类题。'
+      : '别急，先把错题逐题听一遍语音讲解，弄清「先算什么、再算什么」，明天从同一题库再跑 15 分钟。';
+    var html = '<div class="tf-summary">' +
+      '<div class="tf-sum-head"><img src="' + FACE + '" alt="小狐狸老师"><div><h2>🎯 本轮总结 · ' + tuEsc(f.label) + '</h2>' +
+      '<p>专注 ' + mins + ' 分钟 · 一题一题过，错题已自动收进错题本</p></div></div>' +
+      '<div class="tf-kpis">' +
+        '<div class="tf-kpi"><b>' + done + '</b><span>完成题数</span></div>' +
+        '<div class="tf-kpi good"><b>' + ok + '</b><span>答对</span></div>' +
+        '<div class="tf-kpi bad"><b>' + wrongs.length + '</b><span>待回炉</span></div>' +
+        '<div class="tf-kpi"><b>' + rate + '%</b><span>正确率</span></div>' +
+        '<div class="tf-kpi"><b>' + f.best + '</b><span>最长连对</span></div>' +
+      '</div>' +
+      '<div class="tf-sec-t">📊 薄弱知识点（按错题数）</div>' +
+      (weak.length ? weak.map(function (t) {
+        var pct = Math.round(topics[t] / Math.max(1, wrongs.length) * 100);
+        return '<div class="tf-weak-row"><span>' + tuEsc(t) + '</span><div class="tf-weak-bar"><i style="width:' + pct + '%"></i></div><em>' + topics[t] + ' 题</em></div>';
+      }).join('') : '<p style="font-size:13px;color:#5c7096">本轮全对，没有薄弱点 👏</p>') +
+      '<div class="tf-sec-t">🦊 小狐狸建议</div><div class="tf-advice">' + tuEsc(advice) + '</div>' +
+      (wrongs.length ? '<div class="tf-sec-t">📓 错题清单（点「讲解」逐题听语音）</div><div class="tf-wrong-list">' +
+        wrongs.map(function (r, i) {
+          return '<div class="tf-wrong-item"><div><b>' + (i + 1) + '. ' + tuEsc(r.q) + '</b><small>你的答案：' + tuEsc(r.student) + ' ｜ 正确：' + tuEsc(r.answer) + '</small></div>' +
+            '<button type="button" data-wi="' + i + '">🔊 讲解</button></div>';
+        }).join('') + '</div>' : '') +
+      '<div class="tf-actions">' +
+        '<button type="button" class="tf-btn ink" id="tf-again">↻ 再来一轮</button>' +
+        (wrongs.length ? '<button type="button" class="tf-btn ghost" id="tf-to-wb">📓 错题全部加入错题本</button>' : '') +
+        '<button type="button" class="tf-btn ghost" id="tf-home">返回主界面</button>' +
+      '</div></div>';
+    document.getElementById('tf-stage').innerHTML = html;
+    var stage = document.getElementById('tf-stage');
+    stage.querySelectorAll('button[data-wi]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var r = wrongs[+b.getAttribute('data-wi')];
+        Tutor.openFor({ q: r.q, answer: r.answer, student: r.student, exp: r.exp, topic: r.topic }, true);
+      });
+    });
+    document.getElementById('tf-again').addEventListener('click', function () { startFocus(f.key); });
+    document.getElementById('tf-home').addEventListener('click', function () {
+      document.getElementById('tutor-focus').classList.remove('show');
+      state.focus = null;
+      try { if (typeof window.showPage === 'function') window.showPage('dashboard'); } catch (e) {}
+    });
+    var wb = document.getElementById('tf-to-wb');
+    if (wb) wb.addEventListener('click', function () { saveWrongItems(wrongs); });
+    /* 本轮错题自动进错题本，不必再手动点按钮 */
+    saveWrongItems(wrongs, true);
+    state.focus = null;
+  }
+
+  /* ============ 错题本挂钩：每条错题加「🔊 流式讲解」 ============ */
+  function patchWrongBook() {
+    var list = document.getElementById('wb-list');
+    if (!list) return;
+    list.querySelectorAll('.wb-item').forEach(function (item) {
+      if (item.querySelector('.wb-tutor-btn')) return;
+      var top = item.querySelector('.wb-item-top');
+      if (!top) return;
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'wb-tutor-btn'; b.textContent = '🔊 流式讲解';
+      b.addEventListener('click', function () {
+        var q = (item.querySelector('.wb-q') || {}).textContent || '';
+        var a = (item.querySelector('.wb-a div') || {}).textContent || '';
+        var t = (item.querySelector('.wb-type') || {}).textContent || '错题讲解';
+        Tutor.openFor({ q: q.trim(), answer: a.trim(), topic: t }, true);
+      });
+      top.appendChild(b);
+    });
+  }
+  function boot() {
+    ensureUI(); ensureFocusUI();
+    var list = document.getElementById('wb-list');
+    if (list && window.MutationObserver) {
+      new MutationObserver(patchWrongBook).observe(list, { childList: true, subtree: true });
+      patchWrongBook();
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

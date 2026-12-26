@@ -44,8 +44,8 @@ GitHub Pages 开启方式：仓库 Settings → Pages → Source 选 `main` 分�
 | `js/data-listen.js` | 磨耳朵 100 篇听读数据（OCR 已勘误） |
 | `js/data.js` | 题库数据（背诵 / 英语 / 口语等） |
 | `js/app.js` | 应用逻辑 |
-| `listen/` | 磨耳朵封面图（NN.jpg）与内置朗读音频（audio/NN.mp3，Ana 童声） |
-| `tools/` | 音频再生成脚本：`node tools/export_en.js && python tools/gen_audio.py`（需 `pip install edge-tts`） |
+| `listen/` | 磨耳朵封面图（NN.jpg）与项目自带的原版固定童声朗读音频（audio/NN.mp3） |
+| `tools/` | 音频核对与新增绘本流水线：`node tools/export_en.js && python tools/gen_audio.py`（默认只核对固定音频，不重新生成） |
 | `index.html` | 站点根目录自动跳转 |
 | `manifest.webmanifest` | PWA 清单 |
 | `sw.js` | Service Worker（离线缓存） |
