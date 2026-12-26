@@ -48,7 +48,7 @@ body.ux-on .modal-backdrop { background: rgba(120, 90, 50, .30); }
 body.ux-on :is(.page-title, .card-head, .modal-head h2, .pb-head h2, .pb-card h3,
   .tu-head-txt b, .listen-title, .sh-title, .tf-title, .section-label, .gg-head, .sp-head) { color: #40331f; }
 body.ux-on :is(.card-head, .modal-head, .pb-head, .tu-head, .sh-head, .tu-inputbar) { border-color: #ecd9b4; border-bottom-style: dashed; }
-body.ux-on :is(.hint, .pb-sub, .sp-version, .tu-head-txt span, .sh-hint, .gg-tip, .listen-tip) { color: #9b8567; }
+body.ux-on :is(.hint, .pb-sub, .sp-version, .tu-head-txt span, .gg-tip) { color: #9b8567; }
 body.ux-on .score, body.ux-on .sec-score { color: #b0791f; }
 body.ux-on .right { color: #6da05f !important; }
 body.ux-on .wrong { color: #dc8b86 !important; }
@@ -223,6 +223,8 @@ body.ux-on :is(.mult-table-title, .mult-row-title, .mult-row-note, .mult-questio
   border: 2px dashed #e5cfa4; border-radius: 16px; background: rgba(255, 250, 240, .78);
 }
 .sh-all.unlocked { border-color: #e9b94e; background: #fff6d9; }
+.sh-all.compact, .sh-my.compact { padding: 6px 10px; justify-content: flex-end; }
+.sh-all-txt:empty, .sh-my-txt:empty { display: none; }
 .sh-all-txt { font-size: 12.5px; font-weight: 800; color: #8a7659; line-height: 1.6; }
 .sh-all.unlocked .sh-all-txt { color: #7a5a20; }
 .sh-all-btn {
@@ -262,9 +264,13 @@ body.ux-on :is(.mult-table-title, .mult-row-title, .mult-row-note, .mult-questio
   box-shadow: 2px 3px 0 #c9902c; animation: shAllPop .5s ease-out;
 }
 .sh-my-btn:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 #c9902c; }
+.sh-my-clear {
+  border: 0; background: none; color: #a08a68; font-family: inherit;
+  font-size: 12px; font-weight: 800; cursor: pointer; padding: 4px 6px;
+}
+.sh-my-clear:active { transform: translate(1px, 2px); }
 .sh-row.my-playing { border-color: #e9b94e; background: #fff6d9; box-shadow: 0 0 0 2px rgba(233, 185, 78, .3); }
 body.ux-on .sh-progress { background: none; color: #8a7659; font-weight: 800; }
-body.ux-on .sh-voice { color: #a2764a; }
 
 /* ---- 15. 卡通形象随打卡进度沿 S 形路径逐站前进 ---- */
 .hd-mascot {

@@ -10,6 +10,8 @@
 
   var SHADOW_DONE_KEY = 'shadow_done_v1';
   var SHADOW_REWARD_KEY = 'shadow_reward_v1';
+  var SHADOW_DB = 'elsa_shadow_rec_v1';
+  var SHADOW_STORE = 'recs';
   var VOICE_LABEL = '原版固定童声音频 · listen/audio/NN.mp3';
 
   var shadowAudio = null;
@@ -27,7 +29,8 @@
   var shadowMyToken = 0;
   var shadowMyPlaying = false;
   var shadowMyGapTimer = null;
-  var shadowRecs = {};
+  var shadowRecs = {};       /* key = 孩子 + 绘本 + 句序号 → { url: blobURL } */
+  var shadowDb = null;
   var shadowCur = null;
   var shadowSents = [];
 
@@ -46,6 +49,109 @@
       LISTEN_USE_FILE = true;          // 只用项目自带的原版固定音频文件
       listenEngine = 'sys';            // 锁定：AI 设置的在线音色只给小狐狸答疑用，跟读不碰
     } catch (e) {}
+  }
+
+  /* ===== 跟读录音持久化（IndexedDB）=====
+     以前录音只放在内存 blobURL 里：切绘本、点「已跟读」触发重绘、刷新页面都会丢。
+     现在每段录音按「孩子 + 绘本 + 句序号」存成 ArrayBuffer（iPad Safari 也支持），
+     重开页面自动读回来；用 ArrayBuffer 而不是 Blob 是为了兼容 Safari 的 structured clone。 */
+  function recBase() {
+    try { return pk('shadow_rec_v1'); } catch (e) { return 'shadow_rec_v1::elsa'; }
+  }
+  function bookPrefix(n) { return recBase() + '::a' + n + ':'; }
+  function recKey(i) { return bookPrefix(shadowCur ? shadowCur.n : 0) + i; }
+  function recKeyOf(n, i) { return bookPrefix(n) + i; }
+  function openRecDb() {
+    if (shadowDb) return Promise.resolve(shadowDb);
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('这台设备不支持本地录音存储')); return; }
+      var r = indexedDB.open(SHADOW_DB, 1);
+      r.onupgradeneeded = function () {
+        var db = r.result;
+        if (!db.objectStoreNames.contains(SHADOW_STORE)) db.createObjectStore(SHADOW_STORE);
+      };
+      r.onsuccess = function () { shadowDb = r.result; resolve(shadowDb); };
+      r.onerror = function () { reject(r.error || new Error('录音库打开失败')); };
+      r.onblocked = function () { reject(new Error('录音库被其他页面占用')); };
+    });
+  }
+  function recTx(mode, fn) {
+    return openRecDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(SHADOW_STORE, mode), out;
+        try { out = fn(tx.objectStore(SHADOW_STORE)); } catch (e) { reject(e); return; }
+        tx.oncomplete = function () { resolve(out); };
+        tx.onerror = function () { reject(tx.error || new Error('录音存取失败')); };
+        tx.onabort = function () { reject(tx.error || new Error('录音存取被中断')); };
+      });
+    });
+  }
+  function toArrayBuffer(blob) {
+    if (blob.arrayBuffer) return blob.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(fr.result); };
+      fr.onerror = function () { reject(fr.error || new Error('录音读取失败')); };
+      fr.readAsArrayBuffer(blob);
+    });
+  }
+  function saveRec(key, blob) {
+    return toArrayBuffer(blob).then(function (buf) {
+      return recTx('readwrite', function (store) {
+        store.put({ buf: buf, type: blob.type || 'audio/webm', t: Date.now() }, key);
+      });
+    });
+  }
+  function loadBookRecs(n) {
+    var pre = bookPrefix(n);
+    return recTx('readonly', function (store) {
+      var out = [], req = store.openCursor();
+      req.onsuccess = function () {
+        var c = req.result;
+        if (!c) return;
+        if (String(c.key).indexOf(pre) === 0) out.push({ key: c.key, val: c.value });
+        c.continue();
+      };
+      return out;
+    }).then(function (list) {
+      list.forEach(function (r) {
+        try {
+          var raw = r.val && (r.val.buf || r.val.blob);
+          if (!raw) return;
+          var blob = (raw instanceof Blob) ? raw : new Blob([raw], { type: (r.val && r.val.type) || 'audio/webm' });
+          if (shadowRecs[r.key] && shadowRecs[r.key].url) { try { URL.revokeObjectURL(shadowRecs[r.key].url); } catch (e) {} }
+          shadowRecs[r.key] = { url: URL.createObjectURL(blob) };
+        } catch (e) {}
+      });
+      shadowSyncRows();
+      shadowRefreshMyBtn();
+    });
+  }
+  function clearBookRecs(n) {
+    var pre = bookPrefix(n);
+    shadowStopMy(true);
+    Object.keys(shadowRecs).forEach(function (k) {
+      if (k.indexOf(pre) !== 0) return;
+      if (shadowRecs[k] && shadowRecs[k].url) { try { URL.revokeObjectURL(shadowRecs[k].url); } catch (e) {} }
+      delete shadowRecs[k];
+    });
+    shadowSyncRows();
+    shadowRefreshMyBtn();
+    return recTx('readwrite', function (store) {
+      var req = store.openCursor();
+      req.onsuccess = function () {
+        var c = req.result;
+        if (!c) return;
+        if (String(c.key).indexOf(pre) === 0) c.delete();
+        c.continue();
+      };
+    });
+  }
+  function revokeRecUrls() {
+    Object.keys(shadowRecs).forEach(function (k) {
+      if (shadowRecs[k] && shadowRecs[k].url) { try { URL.revokeObjectURL(shadowRecs[k].url); } catch (e) {} }
+    });
+    shadowRecs = {};   /* 只清内存里的 URL，IndexedDB 里的录音不动 */
   }
 
   /* 英文原句 + 逐句中译 + 原版音频时间轴，三者和现有 LISTEN_TIMING 1:1 对齐 */
@@ -88,8 +194,8 @@
     shadowPlayToken++;
     shadowStopMy(true);
     if (shadowRecorder) {
-      try { shadowRecorder.onstop = null; shadowRecorder.stop(); } catch (e) {}
-      shadowRecorder = null; shadowRecIdx = -1;
+      /* 不能把 onstop 置空再 stop，否则刚录完的那一段会被直接丢掉 */
+      stopRecording();
     }
     if (shadowAudio) {
       var oldA = shadowAudio;
@@ -183,7 +289,7 @@
   }
 
   function playShadowRec(i, onDone) {
-    var rec = shadowRecs[i];
+    var rec = shadowRecs[recKey(i)];
     if (!rec || !rec.url) {
       toast('还没有这一句的录音，先点「🎤 我跟读」');
       if (typeof onDone === 'function') onDone();
@@ -222,7 +328,8 @@
     }
     shadowRecorder = null;
     shadowRecIdx = -1;
-    $$('.sh-btn-rec').forEach(function (b) { b.classList.remove('busy'); b.textContent = '🎤 我跟读'; });
+    $$('.sh-btn-rec').forEach(function (b) { b.classList.remove('busy'); });
+    shadowSyncRows();
   }
 
   function shadowRecord(i) {
@@ -233,6 +340,8 @@
       return;
     }
     var s = shadowSents[i];
+    /* 一开始就锁定「哪本绘本的哪一句」：录音中途切篇也不会存错位置 */
+    var key = recKey(i);
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       var chunks = [];
       var mr;
@@ -248,14 +357,18 @@
         stream.getTracks().forEach(function (t) { t.stop(); });
         if (!chunks.length) return;
         var blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
-        if (shadowRecs[i] && shadowRecs[i].url) { try { URL.revokeObjectURL(shadowRecs[i].url); } catch (e) {} }
-        shadowRecs[i] = { url: URL.createObjectURL(blob) };
+        if (shadowRecs[key] && shadowRecs[key].url) { try { URL.revokeObjectURL(shadowRecs[key].url); } catch (e) {} }
+        shadowRecs[key] = { url: URL.createObjectURL(blob) };
+        /* 立刻写进 IndexedDB：刷新、切绘本、关掉页面都不会再丢 */
+        saveRec(key, blob).catch(function (err) {
+          toast('这次打开还能听，但没能存到本机：' + (err && err.message ? err.message : '存储不可用'));
+        });
         var row = $('.sh-row[data-i="' + i + '"]');
         if (row) row.classList.add('recorded');
         var btn = $('.sh-btn-rec[data-i="' + i + '"]');
         if (btn) { btn.classList.remove('busy'); btn.textContent = '🎤 重新录'; }
         shadowRefreshMyBtn();
-        toast('第 ' + (i + 1) + ' 句录好了；点「🔁 回放对比」对比原版童声，全部录完可点「🎙 听我的完整录音」');
+        toast('第 ' + (i + 1) + ' 句录好并已保存；点「🔁 回放对比」对比原版童声，全部录完可点「🎙 听我的完整录音」');
       };
       mr.start();
       var btn = $('.sh-btn-rec[data-i="' + i + '"]');
@@ -289,17 +402,16 @@
     if (!btn || !shadowCur) return;
     var left = shadowLeftCount();
     var txt = box ? box.querySelector('.sh-all-txt') : null;
-    var mp3 = pad(shadowCur.n) + '.mp3';
     if (left === 0) {
       btn.className = 'sh-all-btn unlocked';
       btn.textContent = '🎧 听完整篇';
-      if (txt) txt.textContent = '🎉 全部跟读完成！来听完整一遍原版童声（' + mp3 + '）';
-      if (box) box.classList.add('unlocked');
+      if (txt) txt.textContent = '🎉 全部跟读完成！';
+      if (box) { box.classList.add('unlocked'); box.classList.remove('compact'); }
     } else {
       btn.className = 'sh-all-btn locked';
       btn.textContent = '🔒 还差 ' + left + ' 句';
-      if (txt) txt.textContent = '🎧 全部句子跟读完成后，解锁完整一遍原版童声（' + mp3 + '）';
-      if (box) box.classList.remove('unlocked');
+      if (txt) txt.textContent = '';
+      if (box) { box.classList.remove('unlocked'); box.classList.add('compact'); }
     }
   }
   function shadowPlayAll() {
@@ -325,8 +437,22 @@
      没录的句子自动跳过；再点一次按钮即可停止。 */
   function shadowMyRecorded() {
     if (!shadowCur || !shadowSents.length) return [];
-    return shadowSents.map(function (_, i) { return i; }).filter(function (i) {
-      return !!(shadowRecs[i] && shadowRecs[i].url);
+    var pre = bookPrefix(shadowCur.n);
+    return Object.keys(shadowRecs).filter(function (k) {
+      return k.indexOf(pre) === 0 && shadowRecs[k] && shadowRecs[k].url;
+    }).map(function (k) { return parseInt(k.slice(pre.length), 10); })
+      .filter(function (i) { return !isNaN(i) && i >= 0 && i < shadowSents.length; })
+      .sort(function (a, b) { return a - b; });
+  }
+  /* 从 IndexedDB 读回录音后，把每行的「已录 / 重新录」状态同步到界面 */
+  function shadowSyncRows() {
+    if (!shadowCur) return;
+    $$('.sh-row').forEach(function (row) {
+      var i = +row.getAttribute('data-i');
+      var has = !!(shadowRecs[recKeyOf(shadowCur.n, i)] && shadowRecs[recKeyOf(shadowCur.n, i)].url);
+      row.classList.toggle('recorded', has);
+      var b = $('.sh-btn-rec', row);
+      if (b && !b.classList.contains('busy')) b.textContent = has ? '🎤 重新录' : '🎤 我跟读';
     });
   }
   function shadowMyMark(i) {
@@ -346,25 +472,25 @@
     if (!btn || !shadowCur) return;
     var list = shadowMyRecorded();
     var total = shadowSents.length;
+    var clear = document.getElementById('sh-my-clear');
     if (shadowMyPlaying) {
       btn.className = 'sh-my-btn playing';
       btn.textContent = '⏹ 停止我的录音';
-      if (txt) txt.textContent = info
-        ? '🔊 正在听我的完整录音：第 ' + info.cur + ' / ' + info.total + ' 段（绘本第 ' + (info.i + 1) + ' 句）'
-        : '🔊 正在听我的完整录音…';
+      if (txt) txt.textContent = info ? '🔊 第 ' + info.cur + ' / ' + info.total + ' 段' : '🔊 播放中…';
       if (box) box.classList.add('playing');
     } else if (list.length) {
       btn.className = 'sh-my-btn ready';
       btn.textContent = '🎙 听我的完整录音 (' + list.length + '/' + total + ')';
-      if (txt) txt.textContent = '已录 ' + list.length + ' / ' + total + ' 句，把自己录的连起来完整听一遍' +
-        (list.length === total ? '（🎉 全部录完啦）' : '（没录的句子自动跳过）');
+      if (txt) txt.textContent = '已录 ' + list.length + ' / ' + total + ' 句';
       if (box) box.classList.remove('playing');
     } else {
       btn.className = 'sh-my-btn locked';
       btn.textContent = '🎙 还没有录音';
-      if (txt) txt.textContent = '每句点「🎤 我跟读」录下来，之后就能把自己录的连起来完整听一遍';
+      if (txt) txt.textContent = '';
       if (box) box.classList.remove('playing');
     }
+    if (clear) clear.style.display = list.length ? '' : 'none';
+    if (box) box.classList.toggle('compact', !txt || !txt.textContent);
   }
   function shadowStopMy(silent) {
     shadowMyToken++;
@@ -400,7 +526,7 @@
       if (!alive()) return;
       if (k >= list.length) { done(); return; }
       var i = list[k++];
-      var rec = shadowRecs[i];
+      var rec = shadowRecs[recKey(i)];
       if (!rec || !rec.url) { next(); return; }
       shadowRefreshMyBtn({ cur: k, total: list.length, i: i });
       shadowMyMark(i);
@@ -492,26 +618,24 @@
         '<img class="sh-cover" src="' + a.img + '" alt="">' +
         '<div class="sh-head-txt">' +
           '<div class="sh-title">🗣 逐句跟读 · 每句中文意思</div>' +
-          '<div class="sh-voice">🔒 ' + VOICE_LABEL + '　·　按原版音频逐句对齐</div>' +
           '<div class="sh-progress" id="shadow-progress">本篇已跟读 ' +
             shadowSents.filter(function (_, k) { return !!doneMap['a' + a.n + ':' + k]; }).length +
             ' / ' + shadowSents.length + ' 句</div>' +
         '</div>' +
       '</div>' +
       '<div class="sh-all" id="sh-all">' +
-        '<span class="sh-all-txt">🎧 全部句子跟读完成后，解锁完整一遍原版童声（' + pad(a.n) + '.mp3）</span>' +
+        '<span class="sh-all-txt"></span>' +
         '<button type="button" class="sh-all-btn locked" id="sh-all-btn" onclick="window.ElsaShadowing.playAll()">🔒 还差 ' + shadowSents.length + ' 句</button>' +
       '</div>' +
       '<div class="sh-my" id="sh-my">' +
-        '<span class="sh-my-txt" id="sh-my-txt">每句点「🎤 我跟读」录下来，之后就能把自己录的连起来完整听一遍</span>' +
+        '<span class="sh-my-txt" id="sh-my-txt"></span>' +
         '<button type="button" class="sh-my-btn locked" id="sh-my-btn" onclick="window.ElsaShadowing.playMyAll()">🎙 还没有录音</button>' +
+        '<button type="button" class="sh-my-clear" id="sh-my-clear" onclick="window.ElsaShadowing.clearMyRecs()" style="display:none">🗑 清空</button>' +
       '</div>' +
-      '<div class="sh-hint">点「▶ 听原声」听原版固定音频单句，点「🎤 我跟读」录音，再点「🔁 回放对比」；录完可点「🎙 听我的完整录音」把自己录的连起来听一遍。原版播放始终取自项目自带 ' +
-      'listen/audio/' + pad(a.n) + '.mp3，不会用系统或在线语音合成替代。</div>' +
       '<div class="sh-list">' + shadowSents.map(function (s, i) {
         var key = 'a' + a.n + ':' + i;
         var done = !!doneMap[key];
-        var rec = !!shadowRecs[i];
+        var rec = !!(shadowRecs[recKeyOf(a.n, i)] && shadowRecs[recKeyOf(a.n, i)].url);
         return '<div class="sh-row' + (done ? ' done' : '') + (rec ? ' recorded' : '') + '" data-i="' + i + '">' +
           '<div class="sh-no">' + (i + 1) + '</div>' +
           '<div class="sh-body">' +
@@ -519,7 +643,7 @@
             '<div class="sh-zh">' + escapeHtml(s.zh) + '</div>' +
             '<div class="sh-btns">' +
               '<button class="sh-btn sh-btn-play" data-i="' + i + '" onclick="window.ElsaShadowing.playSentence(' + i + ')">▶ 听原声</button>' +
-              '<button class="sh-btn sh-btn-rec" data-i="' + i + '" onclick="window.ElsaShadowing.record(' + i + ')">🎤 我跟读</button>' +
+              '<button class="sh-btn sh-btn-rec" data-i="' + i + '" onclick="window.ElsaShadowing.record(' + i + ')">' + (rec ? '🎤 重新录' : '🎤 我跟读') + '</button>' +
               '<button class="sh-btn sh-btn-cmp" data-i="' + i + '" onclick="window.ElsaShadowing.compare(' + i + ')">🔁 回放对比</button>' +
               '<button class="sh-btn sh-btn-done' + (done ? ' done' : '') + '" data-i="' + i + '" onclick="window.ElsaShadowing.toggleDone(' + i + ')">' +
                 (done ? '✅ 已跟读' : '⬜ 标记已跟读') + '</button>' +
@@ -535,6 +659,10 @@
     else box.appendChild(panel);
     shadowRefreshAllBtn();
     shadowRefreshMyBtn();
+    /* 重新打开绘本时把本机保存的录音读回来 */
+    loadBookRecs(a.n).catch(function (e) {
+      console.log('[Shadowing] 读取本机录音失败：', e && e.message ? e.message : e);
+    });
   }
 
   window.ElsaShadowing = {
@@ -542,6 +670,11 @@
     playSentence: shadowPlaySentence,
     playAll: shadowPlayAll,
     playMyAll: shadowPlayMyAll,
+    clearMyRecs: function () {
+      if (!shadowCur) return;
+      clearBookRecs(shadowCur.n).then(function () { toast('本篇录音已清空'); })
+        .catch(function (e) { toast('清空失败：' + (e && e.message ? e.message : '存储不可用')); });
+    },
     refreshAllBtn: shadowRefreshAllBtn,
     record: shadowRecord,
     compare: shadowCompare,
@@ -555,13 +688,11 @@
       if (typeof origOpen === 'function') {
         window.openListenArticle = function (n) {
           shadowStop(true);
-          Object.keys(shadowRecs).forEach(function (k) {
-            try { if (shadowRecs[k] && shadowRecs[k].url) URL.revokeObjectURL(shadowRecs[k].url); } catch (e) {}
-          });
-          shadowCur = null; shadowSents = []; shadowRecs = {};
+          revokeRecUrls();          /* 只回收内存 URL，录音数据仍在本机 */
+          shadowCur = null; shadowSents = [];
           forceOriginalVoice();
           origOpen(n);
-          enhanceArticle(n);
+          enhanceArticle(n);       /* 内部会把该绘本的录音从本机读回来 */
         };
       }
       var origPaint = window.listenPaint;

@@ -205,7 +205,6 @@
 }
 .tu-zoom-layer img.big { transform: scale(1.7); cursor: zoom-out; }
 .tu-zoom-close { position: absolute; top: 18px; right: 20px; color: #7a5a20; }
-.tu-zoom-tip { color: #ffe9b8; font-size: 12px; font-weight: 800; }
 
 /* ------ 45 分钟逐题闯关 ------ */
 #tutor-focus {

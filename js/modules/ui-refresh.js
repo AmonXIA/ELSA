@@ -268,7 +268,7 @@
     { t: '成绩 / 试卷', a: "ExamTracker.open('submit')" },
     { t: '小狐狸答疑', a: 'Tutor.open()' }
   ];
-  var coreImg = isShawn ? './assets/shawn-core.png?v=85' : './assets/elsa-core.png?v=85';
+  var coreImg = isShawn ? './assets/shawn-core.png?v=86' : './assets/elsa-core.png?v=86';
   var flower = makeFlower(flowerPetals, coreImg, isShawn ? PAL_SHAWN : PAL_ELSA);
   var seedBar = document.createElement('div');
   seedBar.className = 'hd-flower-seeds';
@@ -407,7 +407,7 @@
       '</div>' +
       '<div class="ux-side">' +
         '<div class="ux-card ux-cream">' +
-          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=85" alt="小狐狸老师"></span>' +
+          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=86" alt="小狐狸老师"></span>' +
           '<div><div class="ux-side-title">小狐狸老师 · 解题思路卡</div><div class="ux-side-sub">流式语音讲题 · 可随时追问</div></div></div>' +
           '<ol class="ux-steps"><li>含 x 的项移到左边，记得变号</li><li>常数项移到右边，合并同类项</li><li>系数化 1，代回检验</li></ol>' +
           '<div class="ux-tipbox">先自己想 30 秒～ 答错自动由小狐狸流式语音讲解，还能一题一题追问。</div>' +
@@ -505,11 +505,9 @@
     }, 160);
   };
 
-  /* 阅读页标题增强 */
+  /* 阅读页说明注释已移除：孩子端只留内容本身 */
   var listenTip = document.querySelector('#page-listen .listen-tip');
-  if (listenTip) {
-    listenTip.innerHTML = '一天一篇，先听 <b>原版固定童声音频</b>（项目自带的 listen/audio/NN.mp3），再逐句看中文跟读对比。播放时原句高亮，每句可单独点听；不会用系统或在线语音替代。';
-  }
+  if (listenTip && listenTip.parentNode) listenTip.parentNode.removeChild(listenTip);
 
   /* ===== 45 分钟专注倒计时 ===== */
   var FOCUS_KEY = 'ux_focus_45_shawn';

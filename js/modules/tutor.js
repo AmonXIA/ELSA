@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=85';
+  var FACE = './assets/fox-teacher.png?v=86';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -992,8 +992,7 @@
     var l = document.createElement('div');
     l.className = 'tu-zoom-layer'; l.id = 'tu-zoom-layer';
     l.innerHTML = '<button type="button" class="tu-zoom-close">✕ 关闭</button>' +
-      '<img id="tu-zoom-img" alt="题目照片大图">' +
-      '<div class="tu-zoom-tip">点一下图片可以再放大，再点还原</div>';
+      '<img id="tu-zoom-img" alt="题目照片大图">';
     overlayRoot().appendChild(l);
     l.addEventListener('click', function (e) {
       var im = l.querySelector('#tu-zoom-img');
