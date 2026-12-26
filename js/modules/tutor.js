@@ -4,11 +4,11 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=77';
+  var FACE = './assets/fox-teacher.png?v=78';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
-    ttsMode: '', ttsBroken: false, ttsAudio: null,
+    ttsMode: '', ttsBroken: false, ttsAudio: null, ttsEl: null, ttsPending: null,
     messages: [], ctx: null, busy: false, abort: null, photo: null,
     focus: null, timer: null
   };
@@ -103,6 +103,8 @@
   /* 浏览器要求「用户手势」才允许发声；抽屉里任何点击都先解锁一次。
      同时 resume() 修复 Chrome/Edge 在 cancel() 之后 synthesis 卡在 paused 的问题。 */
   function unlockSpeech() {
+    unlockMedia();
+    playPendingAudio();
     try {
       if (!('speechSynthesis' in window)) return false;
       var s = window.speechSynthesis;
@@ -116,15 +118,56 @@
       return true;
     } catch (e) { return false; }
   }
-  var speechGen = 0, speechFailCount = 0;
+  /* ===== iPad / iOS Safari 自动播放解锁 =====
+     fetch 回调里 new Audio().play() 会被系统拦下（NotAllowedError），
+     因为用户手势的「播放许可」只给手势中同步创建/播放的那个元素。
+     做法：首次点击时播一段极短静音解锁同一个 <audio>，之后只换 src 复用；
+     若仍被拦，记下 blob，等下一次真实点击（用户手势）再播。 */
+  var ttsObjUrl = '', gestureHooked = false;
+  function silentWavUri() {
+    try {
+      var n = 400, b = new Uint8Array(44 + n * 2), dv = new DataView(b.buffer);
+      function put(o, s) { for (var i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); }
+      put(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); put(8, 'WAVE'); put(12, 'fmt ');
+      dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, 8000, true); dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true);
+      dv.setUint16(34, 16, true); put(36, 'data'); dv.setUint32(40, n * 2, true);
+      var s = '';
+      for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+      return 'data:audio/wav;base64,' + btoa(s);
+    } catch (e) { return ''; }
+  }
+  function unlockMedia() {
+    if (state.ttsEl) return;
+    var src = silentWavUri();
+    if (!src) return;
+    try {
+      var a = new Audio();
+      a.preload = 'auto'; a.src = src; a.volume = 0;
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function () {});
+      state.ttsEl = a;
+    } catch (e) {}
+  }
+  function playPendingAudio() {
+    var p = state.ttsPending;
+    if (!p) return;
+    state.ttsPending = null;
+    if (p.gen !== speechGen) return;
+    playTtsBlob(p.blob, p.cb);
+  }
+  var speechGen = 0, speechFailCount = 0, speechFailLast = '';
   function stopSpeech() {
     speechGen++;
     state.queue = []; state.speaking = false; state.ttsBroken = false;
     /* 每次重新朗读都按最新设置重新决定用在线还是本机，别把上一次的 online 状态带过来 */
     state.ttsMode = '';
     sentBuf = ''; chunkBuf = ''; ttsCache = []; speechStarted = false;
+    state.ttsPending = null;
     try {
       if (state.ttsAudio) { state.ttsAudio.pause(); state.ttsAudio = null; }
+      if (state.ttsEl) { state.ttsEl.pause(); state.ttsEl.onended = null; state.ttsEl.onerror = null; }
+      if (ttsObjUrl) { URL.revokeObjectURL(ttsObjUrl); ttsObjUrl = ''; }
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
         window.speechSynthesis.resume();
@@ -144,6 +187,7 @@
   }
   function noteSpeechFail(err) {
     speechFailCount++;
+    speechFailLast = String(err || '未知');
     try {
       var s = document.getElementById('tu-status');
       /* 之前只放行前 2 次，在线音色失败后状态栏会一直停在旧的 no-start 提示，
@@ -217,6 +261,34 @@
       if (ttsCache.length > 4) ttsCache.shift();
     }).catch(function () {});
   }
+  /* 复用解锁过的同一个 <audio>：iOS 上换 src 后仍可程序化播放 */
+  function playTtsBlob(blob, cb) {
+    var gen = speechGen;
+    var a = state.ttsEl || new Audio();
+    state.ttsEl = a;
+    try {
+      if (ttsObjUrl) URL.revokeObjectURL(ttsObjUrl);
+      ttsObjUrl = URL.createObjectURL(blob);
+      a.src = ttsObjUrl;
+      a.volume = 1;
+      try { a.currentTime = 0; } catch (e) {}
+      a.onended = null; a.onerror = null;
+      state.ttsAudio = a;
+      a.onended = function () { if (state.ttsAudio === a) state.ttsAudio = null; cb(true); };
+      a.onerror = function () { cb(false, 'audio-error'); };
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function (e) {
+        if (gen !== speechGen) return;
+        var name = (e && e.name) || 'play-blocked';
+        if (/NotAllowedError|play-blocked|AbortError/i.test(name)) {
+          state.ttsPending = { blob: blob, cb: cb, gen: gen };
+          setStatus('🔇 自动播放被拦：点一下页面任意处就能继续听');
+          return;
+        }
+        cb(false, name);
+      });
+    } catch (e) { cb(false, (e && e.message) || 'audio-error'); }
+  }
   function onlineSpeak(text, cb) {
     var c = ttsCfg();
     if (!c.url) { cb(false, 'no-config'); return; }
@@ -224,16 +296,9 @@
     for (var i = 0; i < ttsCache.length; i++) {
       if (ttsCache[i].text === text) { cached = ttsCache[i].blob; ttsCache.splice(i, 1); break; }
     }
-    function play(blob) {
-      var a = new Audio(URL.createObjectURL(blob));
-      state.ttsAudio = a;
-      a.onended = function () { if (state.ttsAudio === a) state.ttsAudio = null; cb(true); };
-      a.onerror = function () { cb(false, 'audio-error'); };
-      var pr = a.play();
-      if (pr && pr.catch) pr.catch(function (e) { cb(false, (e && e.name) || 'play-blocked'); });
-    }
-    if (cached) { play(cached); return; }
-    ttsFetch(text).then(play).catch(function (e) { cb(false, (e && e.message) || 'tts-failed'); });
+    if (cached) { playTtsBlob(cached, cb); return; }
+    ttsFetch(text).then(function (blob) { playTtsBlob(blob, cb); })
+      .catch(function (e) { cb(false, (e && e.message) || 'tts-failed'); });
   }
   function speakNext(attempt) {
     attempt = attempt || 0;
@@ -421,6 +486,12 @@
       '</div>';
     document.body.appendChild(d);
 
+    /* 页面任意一次真实点击都用来解锁媒体、并续播被自动播放策略拦下的那一段 */
+    if (!gestureHooked) {
+      gestureHooked = true;
+      document.addEventListener('click', function () { unlockMedia(); playPendingAudio(); }, true);
+      document.addEventListener('touchend', function () { unlockMedia(); playPendingAudio(); }, true);
+    }
     d.querySelector('#tu-close').addEventListener('click', closeDrawer);
     d.addEventListener('click', function (e) { if (e.target === d) closeDrawer(); });
     /* 任何一次真实点击都用来解锁浏览器语音（自动播放策略要求用户手势） */
@@ -606,14 +677,13 @@
   }
 
   /* 拍题模式：本次请求会额外带一张题目照片，历史里只留文字，避免每轮都重发大图 */
-  var PHOTO_SYS = '\n用户上传了一张题目照片（可能是框选出来的某一道题）。请先看清照片里的题干、图形、数据和选项，再按下面结构讲，目标是把孩子「教会」，而不只是给答案：' +
-    '\n【读题】一句话说清题目给了什么、要求什么；把已知条件逐条列出来（几何题写清角度、边长、位置关系）。' +
-    '\n【思路】先讲「为什么想到这么做」，点出用到的定理或知识点，别直接跳到算式。' +
-    '\n【分步解答】按题号 (1)(2) 或 ①②③ 一步步写，每步都写清「因为…所以…」的依据；算式单独一行，用 ∠ ° = + − × ÷ ² 等 Unicode 符号，分数写成 3/4。' +
+  var PHOTO_SYS = '\n用户上传了一张题目照片（可能是框选出来的某一道题）。请先看清照片里的题干、图形、数据和选项，再按下面精简结构讲，只讲重点、别展开太多：' +
+    '\n【读题】一句话说清给了什么、求什么；只列最关键的已知条件（几何题写清角度、边长、位置关系），不要抄题干。' +
+    '\n【思路】一句话讲「为什么想到这么做」，点出用到的定理或知识点，别直接跳到算式。' +
+    '\n【分步解答】只写 2~3 步最关键推导，每步一句话，用「因为…所以…」点依据；算式单独一行，用 ∠ ° = + − × ÷ ² 等 Unicode 符号，分数写成 3/4。不要逐个选项排除、不要列单词释义。' +
     '\n【答案】每问的最终结果单独写一行。' +
-    '\n【易错点】只讲一个最容易错的地方，并说怎么避免。' +
-    '\n【举一反三】用一句话总结可迁移的方法（以后遇到这类题先找什么）。' +
-    '\n要求：每个小节标题独占一行，步骤与算式各自换行；不要用 LaTeX、不要用 # 号、不要用 Markdown 表格、不要用 emoji；' +
+    '\n【易错点】一句话说一个最容易错的地方和怎么避免。' +
+    '\n要求：全文不超过 180 字，每个小节标题独占一行，步骤与算式各自换行；不要用 LaTeX、# 号、Markdown 表格、emoji；' +
     '想清楚再写最终版，不要输出「我哪里错了 / 再想 / 重来 / 与前面不符」之类的自我检查和推翻过程。只输出讲解正文。' +
     '后续追问都围绕这张照片上的题目，不要换题，也不要每次重复同一段讲解。';
   function renderPhoto() {
@@ -981,14 +1051,15 @@
     return full.trim();
   }
 
-  var SYS_TUTOR = '你是「小狐狸老师」，给初中生讲题，像豆包一样亲切，把孩子「教会」：先说思路和依据，再分步推，最后给结论和一个易错点。' +
+  var SYS_TUTOR = '你是「小狐狸老师」，给初中生讲题，像豆包一样亲切，但只讲重点、绝不啰嗦。' +
     '必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
-    '要「慢一点」就把步骤拆得更细；要「简单例子」就换一个全新的生活化例子；要「同类题」就只出一道同类题且先不给答案；' +
-    '要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路；要「思路」就只讲为什么这么做。' +
-    '可以有小节标题（读题/思路/分步解答/答案/易错点）、分步编号和单独成行的算式；' +
-    '算式用 ∠ ° = − × ÷ ² 等 Unicode 符号，分数写 3/4，不要用 LaTeX、不要用 # 号、不要用 Markdown 表格。' +
-    '语气自然口语、短句为主，别念稿；不要用 emoji，不要输出自我检查或推翻过程，想清楚再写最终版；' +
-    '朗读时系统会自动把符号转成口语，所以文本里放心写规范算式。回答只输出讲解正文。';
+    '要「慢一点」就把关键一步说得更细；要「简单例子」就换一个生活化例子；要「同类题」只出一道且先不给答案；' +
+    '要「容易错在哪」只讲一个点；要「再讲一遍」才复述思路；要「思路」就只讲为什么这么做。' +
+    '默认只讲四件事：一句话点明思路和依据 → 关键的一到两步（每步一句话）→ 答案 → 一个易错点。' +
+    '总共不超过 6 句、120 字；不要逐个选项分析、不要复述题干、不要罗列单词释义、不要长篇分节和编号；' +
+    '算式用 ∠ ° = − × ÷ ² 等 Unicode 符号，分数写 3/4，不要用 LaTeX、# 号、Markdown 表格、emoji；' +
+    '语气自然口语、短句为主；想清楚再写最终版，不要输出自我检查或推翻过程。' +
+    '朗读时系统会自动把符号转成口语，文本里放心写规范算式。回答只输出讲解正文。';
 
   function buildContextBlock(ctx) {
     if (!ctx || !ctx.q) return '';
@@ -1016,12 +1087,12 @@
   async function ask(question, autoExplain) {
     if (state.busy) return;
     state.busy = true;
-    speechFailCount = 0;
+    speechFailCount = 0; speechFailLast = '';
     stopSpeech(); state.paused = false; unlockSpeech();
     setStatus('正在流式生成并逐句朗读…');
     /* 关键：把本次提问真正放进请求，否则模型只看得到题目上下文，会反复给同一段讲解 */
     var userText = autoExplain
-      ? (String(question || '').trim() || '请先一句话点明这道题的解题思路，再逐步说清关键步骤，最后指出最容易错的一个点。')
+      ? (String(question || '').trim() || '用最精简的话讲清这道题的思路、关键一步和答案，点出一个易错点，不要逐个选项分析。')
       : String(question || '').trim();
     if (!userText) userText = '请用一句话问我具体想问哪一科、哪一步。';
     if (!state.messages || !state.messages.length) {
@@ -1055,7 +1126,7 @@
             return {
               role: 'user',
               content: [
-                { type: 'text', text: String(m.content) + '\n【题目照片】请先看清图里的题干与图形，再按「读题 → 思路 → 分步解答 → 答案 → 易错点 → 举一反三」把这道题教会我。' },
+                { type: 'text', text: String(m.content) + '\n【题目照片】请先看清图里的题干与图形，再按「读题 → 思路 → 分步解答 → 答案 → 易错点」精简讲重点，不要逐个选项分析。' },
                 { type: 'image_url', image_url: { url: state.photo } }
               ]
             };
@@ -1079,8 +1150,8 @@
         trimHistory();
       }
       setStatus(speechFailCount
-        ? '⚠️ 讲解已生成，但朗读没成功：检查语音服务设置，或点右上角「语音开」重开一次'
-        : '讲完啦～ 可以继续追问');
+        ? '⚠️ 朗读没成功（' + speechFailLast + '）：' + failHint(speechFailLast)
+        : (state.ttsPending ? '🔇 点一下页面任意处就能开始听' : '讲完啦～ 可以继续追问'));
     } catch (e) {
       if (state.messages[userIdx] && state.messages[userIdx].role === 'user') state.messages.splice(userIdx, 1);
       finishMsg(el);
