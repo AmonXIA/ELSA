@@ -1,0 +1,300 @@
+/* ==========================================================
+   ELSA v55 · 手绘彩铅儿童插画皮肤
+   参考：蜡笔手绘向日葵放射菜单 / S 形棋盘闯关路径 / pastel 标签导航
+   只覆盖视觉与导航框架；题库、题型、音频、答题逻辑 100% 保留
+   ========================================================== */
+
+body.ux-on {
+  --ink: #4a3b2a;
+  --muted: #9b8567;
+  --light: #c3b295;
+  --line: #ecd9b4;
+  --card: #fffdf5;
+  --bg2: #fff7e6;
+  --accent: #e8a13a;
+  --accent-dark: #bd7b22;
+  --accent-soft: #fff0cd;
+  --yellow: #ffd45e;
+  --rose: #f6a6ac;
+  --blue: #8ec4ef;
+  --green: #a6d69a;
+  --hd-line: #e3bd80;
+  --hd-shadow: 0 8px 20px rgba(158, 116, 58, .16);
+  background: #fffcf2;
+  color: var(--ink);
+  font-family: "Chalkboard SE", "Marker Felt", "Comic Sans MS", "Yuanti SC", "幼圆",
+    "PingFang SC", "Hiragino Maru Gothic ProN", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+body.ux-on.ux-shawn { --accent: #7cafe0; --accent-dark: #4b7fb5; --accent-soft: #e6f2fc; }
+
+/* 纸张颗粒：一层极淡的噪点，不拦截任何点击 */
+body.ux-on::after {
+  content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  opacity: .055; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* 彩铅斜排线（可叠在任意色块上模拟蜡笔笔触） */
+.hd-hatch {
+  background-image: repeating-linear-gradient(112deg, rgba(255,255,255,.30) 0 2px, transparent 2px 6px),
+                    repeating-linear-gradient(-14deg, rgba(160,110,40,.055) 0 1px, transparent 1px 5px);
+}
+
+/* ===== 画布与全局 ===== */
+body.ux-on .wrap { margin: 0 auto; max-width: 780px; padding: 20px 22px 110px; }
+body.ux-on .hero, body.ux-on .bottom-nav { display: none !important; }
+body.ux-on .top-actions { top: 14px; right: 16px; z-index: 70; display: flex; gap: 8px; }
+body.ux-on .top-actions .fs-btn {
+  width: 42px; height: 42px; border-radius: 50%; padding: 0; font-size: 18px;
+  background: #fffaf0; color: #7d6444; border: 2px solid #e8cfa2;
+  box-shadow: 0 3px 0 rgba(190,150,90,.25);
+}
+body.ux-on .top-actions .fs-btn:active { transform: translateY(2px); box-shadow: none; }
+#page-dashboard { display: flex; flex-direction: column; gap: 16px; }
+#page-dashboard > * { animation: uxRise .5s var(--tn) both; }
+body.ux-on .page:not(#page-dashboard) {
+  background: #fffdf5; border: 2.5px solid #ecd9b4;
+  border-radius: 22px 26px 20px 24px / 24px 20px 26px 22px;
+  padding: 20px 22px; box-shadow: var(--hd-shadow);
+}
+@keyframes hdSway { 0%,100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.4deg); } }
+@keyframes hdBob { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-7px) rotate(2deg); } }
+@keyframes hdGrow { from { opacity: 0; transform: scale(.86) rotate(-6deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
+
+/* ===== 顶部 Elsa / Shawn 胶囊 ===== */
+.hd-switch {
+  display: flex; align-items: center; gap: 6px; padding: 6px;
+  border: 2.5px solid #f0b3b8; border-radius: 24px; background: #fffaf3;
+  box-shadow: 0 4px 0 rgba(224,168,168,.28), var(--hd-shadow);
+  margin: 52px 0 2px; /* 让出右上角全屏 / 错题本 / 设置圆钮 */
+}
+body.ux-shawn .hd-switch { border-color: #a9ccee; box-shadow: 0 4px 0 rgba(150,190,225,.28), var(--hd-shadow); }
+.hd-cam {
+  width: 46px; height: 44px; flex: none; border-radius: 14px;
+  background: #fde9e9; border: 2px solid #eeb7ba;
+  display: flex; align-items: center; justify-content: center;
+}
+body.ux-shawn .hd-cam { background: #e9f2fc; border-color: #aecdee; }
+.hd-cam svg { width: 27px; height: 27px; }
+.hd-switch button {
+  flex: 1; height: 44px; border: 0; border-radius: 17px; cursor: pointer;
+  font-family: inherit; font-size: 19px; font-weight: 900; letter-spacing: .3px;
+  color: #8d8577; background: #f3f1ec; transition: transform .18s, filter .18s;
+}
+.hd-switch button:hover { transform: translateY(-2px); filter: brightness(1.03); }
+.hd-switch button[data-p="elsa"].active { background: #fde3e5; color: #b4575f; box-shadow: inset 0 0 0 2px #f4b9bd; }
+.hd-switch button[data-p="shawn"].active { background: #dcebfb; color: #3f6f9f; box-shadow: inset 0 0 0 2px #a8cdec; }
+
+/* ===== pastel 标签行 ===== */
+.hd-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 2px; }
+.hd-chip {
+  border: 2px solid var(--chip-line, #e7ddc9); background: var(--chip-bg, #f3f1ec);
+  color: #57493a; border-radius: 999px; padding: 5px 12px; cursor: pointer;
+  font-family: inherit; font-size: 13px; font-weight: 800; white-space: nowrap;
+  transition: transform .18s, box-shadow .18s, filter .18s;
+  box-shadow: 0 2px 0 rgba(160,130,80,.12);
+}
+.hd-chip:hover { transform: translateY(-3px) rotate(-2deg); box-shadow: 0 5px 10px rgba(160,120,60,.18); }
+.hd-chip:active { transform: translateY(1px); }
+.hd-chip.active { filter: saturate(1.25); box-shadow: inset 0 0 0 2px var(--chip-line), 0 3px 0 rgba(160,130,80,.2); }
+.hd-chip.c0 { --chip-bg:#f2f0eb; --chip-line:#ded8cb; }
+.hd-chip.c1 { --chip-bg:#fff1c8; --chip-line:#eed489; }
+.hd-chip.c2 { --chip-bg:#e5f1fc; --chip-line:#b7d5ef; }
+.hd-chip.c3 { --chip-bg:#fff5e2; --chip-line:#eed6a6; }
+.hd-chip.c4 { --chip-bg:#fde8ea; --chip-line:#f0bdc1; }
+.hd-chip.c5 { --chip-bg:#ecf6e5; --chip-line:#c6dfb8; }
+
+/* ===== 手写标题 ===== */
+.hd-head { margin: 12px 0 2px; }
+.hd-title { font-size: 34px; font-weight: 900; letter-spacing: -.5px; color: #3d3124; margin: 0; line-height: 1.25; }
+.hd-sub { font-size: 15px; font-weight: 800; color: #8a7659; margin-top: 6px; }
+.hd-head-en { font-family: "Chalkboard SE", "Marker Felt", "Comic Sans MS", "Yuanti SC", sans-serif; }
+
+/* ===== 向日葵放射菜单 ===== */
+.hd-flower {
+  position: relative; width: 100%; max-width: 570px; margin: 4px auto -34px;
+  aspect-ratio: 1 / 1; animation: hdGrow .7s cubic-bezier(.2,1.4,.4,1) both;
+}
+.hd-flower > svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.hd-flower .hd-petal { stroke: #e6b043; stroke-width: 2.5; stroke-linejoin: round; }
+.hd-flower .hd-petal:nth-child(even) { fill: url(#hdPetal2); }
+.hd-petal-label {
+  position: absolute; transform: translate(-50%, -50%); z-index: 2;
+  border: 0; background: transparent; cursor: pointer; padding: 4px 8px;
+  font-family: inherit; font-size: clamp(14px, 3.5vw, 19px); font-weight: 900;
+  color: #4a3a25; white-space: nowrap; text-shadow: 0 1px 0 rgba(255,255,255,.6);
+  transition: transform .2s cubic-bezier(.2,1.5,.4,1), color .2s;
+}
+.hd-petal-label:hover { transform: translate(-50%, -50%) scale(1.16) rotate(-3deg); color: #a55f1d; }
+.hd-petal-label:active { transform: translate(-50%, -50%) scale(.96); }
+.hd-flower-core {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  font-size: 15px; font-weight: 900; color: #fff4dd; letter-spacing: 2px;
+  text-shadow: 0 2px 3px rgba(80,45,15,.55); pointer-events: none; z-index: 2;
+}
+
+/* ===== S 形棋盘闯关路径 ===== */
+.hd-trail {
+  position: relative; width: 100%; max-width: 430px; margin: 0 auto;
+  height: 880px;
+}
+.hd-trail-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.hd-trail-svg path { fill: none; } /* 格子靠 dasharray，绝不能用 round 圆帽，否则每段互相盖住变纯色带 */
+.hd-mascot {
+  position: absolute; z-index: 3; width: 150px; transform: translate(-50%, -50%);
+  pointer-events: none; /* 形象固定，不随打卡内容移动、不挡按钮 */
+}
+.hd-mascot { width: 150px; filter: drop-shadow(0 8px 8px rgba(150,110,60,.22)); }
+/* 小熊统一到参考图的棕色彩铅质感（保留原蓝色形象文件，仅首页主视觉调色） */
+.hd-mascot.hd-bear { filter: sepia(1) saturate(1.45) hue-rotate(-12deg) brightness(.96) contrast(1.04) drop-shadow(0 8px 8px rgba(150,110,60,.22)); }
+.hd-bubble {
+  position: absolute; z-index: 4; transform: translate(-50%, -50%) rotate(-4deg);
+  background: #fff0bd; border: 2.5px solid #e9c469; color: #4b3b25;
+  border-radius: 50%; padding: 16px 18px; min-width: 130px; text-align: center;
+  font-size: 16px; font-weight: 900; line-height: 1.45;
+  box-shadow: 0 5px 0 rgba(210,170,90,.35), var(--hd-shadow);
+  animation: hdBob 4s ease-in-out infinite;
+}
+.hd-bubble::after {
+  content: ""; position: absolute; left: 20%; bottom: -13px;
+  width: 20px; height: 20px; background: #fff0bd;
+  border-right: 2.5px solid #e9c469; border-bottom: 2.5px solid #e9c469;
+  transform: rotate(45deg); border-radius: 0 0 6px 0;
+}
+.hd-bubble.hd-start { border-radius: 50%; min-width: 0; padding: 13px 26px; font-size: 25px; letter-spacing: 1px; animation: hdSway 4s ease-in-out infinite; }
+
+/* 蜡笔按钮：圆头 + 笔身 + 尖头 */
+.hd-crayon {
+  --c: #8ec4ef; --c-deep: #6ea9dc; --c-line: #7fb0da;
+  position: absolute; z-index: 4; transform: translate(-50%, -50%) rotate(-1deg);
+  display: flex; align-items: center; height: 46px; padding: 0;
+  border: 0; background: transparent; cursor: pointer;
+  filter: drop-shadow(0 5px 5px rgba(150,110,60,.22));
+  transition: transform .2s cubic-bezier(.2,1.4,.4,1), filter .2s;
+}
+.hd-crayon:hover { transform: translate(-50%, -50%) scale(1.07) rotate(1deg); filter: drop-shadow(0 9px 9px rgba(150,110,60,.28)); }
+.hd-crayon:active { transform: translate(-50%, -50%) scale(.97); }
+.hd-crayon .hd-cap {
+  width: 30px; height: 46px; flex: none; border-radius: 23px 0 0 23px;
+  background: var(--c-deep); border: 2px solid var(--c-line); border-right: 0;
+  box-shadow: inset -4px 0 0 rgba(255,255,255,.18);
+}
+.hd-crayon .hd-body {
+  height: 46px; display: flex; align-items: center; padding: 0 15px;
+  background-color: var(--c); color: #403324; white-space: nowrap;
+  font-family: inherit; font-size: 16px; font-weight: 900;
+  border-top: 2px solid var(--c-line); border-bottom: 2px solid var(--c-line);
+  background-image: repeating-linear-gradient(112deg, rgba(255,255,255,.25) 0 2px, transparent 2px 6px);
+}
+.hd-crayon .hd-tip {
+  width: 0; height: 0; flex: none;
+  border-top: 23px solid transparent; border-bottom: 23px solid transparent;
+  border-left: 26px solid var(--c-deep);
+}
+.hd-crayon.hd-blue { --c:#9ccbf2; --c-deep:#79acdf; --c-line:#83b3e0; }
+.hd-crayon.hd-rose { --c:#f7b3b7; --c-deep:#e8949b; --c-line:#e6a0a5; }
+.hd-crayon.hd-yellow { --c:#ffdd78; --c-deep:#eec04e; --c-line:#e3bd68; }
+.hd-crayon.hd-green { --c:#a9d99c; --c-deep:#87bd7c; --c-line:#94c58a; }
+.hd-crayon.hd-start-crayon .hd-body { color: #fffdf2; font-size: 20px; letter-spacing: 2px; text-shadow: 0 1px 2px rgba(70,110,60,.35); }
+.hd-crayon .hd-body::after { content: ""; }
+
+/* 蓝色圆点步骤 */
+.hd-dot-step {
+  position: absolute; z-index: 4; transform: translate(-50%, -50%);
+  display: flex; align-items: center; gap: 9px; cursor: pointer;
+  border: 0; background: transparent; padding: 4px 8px;
+  font-family: inherit; font-size: 17px; font-weight: 900; color: #453728;
+  transition: transform .2s;
+}
+.hd-dot-step:hover { transform: translate(-50%, -50%) scale(1.09); }
+.hd-dot-step i {
+  width: 34px; height: 34px; border-radius: 50%; display: block; flex: none;
+  background: #8ec4ef; border: 2px solid #6fa9d8;
+  box-shadow: inset -5px -4px 0 rgba(255,255,255,.22), 0 3px 0 rgba(110,160,205,.4);
+}
+
+/* 底部今日绘本卡 */
+.hd-book-card {
+  position: absolute; z-index: 4; transform: translate(-50%, -50%) rotate(-1.5deg);
+  display: flex; align-items: center; gap: 12px; cursor: pointer;
+  background: #fff8dd; border: 2.5px solid #ecd08c; color: #403323;
+  border-radius: 20px 24px 18px 22px / 22px 18px 24px 20px;
+  padding: 12px 24px 12px 14px; min-width: 210px;
+  font-size: 21px; font-weight: 900;
+  box-shadow: 0 5px 0 rgba(214,176,100,.35), var(--hd-shadow);
+  transition: transform .2s;
+}
+.hd-book-card:hover { transform: translate(-50%, -50%) rotate(1deg) scale(1.04); }
+.hd-book-card svg { width: 34px; height: 44px; flex: none; }
+
+/* 右下角向日葵圆标 */
+.hd-sun-badge {
+  position: absolute; right: -18px; bottom: 12px; z-index: 3;
+  width: 108px; height: 108px; border-radius: 50%;
+  background: #fff6cf; border: 2.5px solid #ecd08c;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: var(--hd-shadow); animation: hdSway 7s ease-in-out infinite;
+}
+.hd-sun-badge svg { width: 82px; height: 82px; }
+
+/* ===== 手绘纸卡（今日焦点 / 步骤卡 / 书架） ===== */
+.ux-card {
+  background: #fffdf5 !important;
+  border: 2.5px solid #ecd9b4;
+  border-radius: 20px 24px 18px 22px / 22px 18px 24px 20px;
+  box-shadow: var(--hd-shadow);
+}
+.ux-card::before { height: 0; }
+.ux-card:hover { transform: translateY(-3px) rotate(-.3deg); }
+.ux-title, .ux-big-q, .ux-book-title { color: #40331f; }
+.ux-crumb { background: #fff0cd; color: #b0791f; border: 2px solid #eed49b; border-radius: 999px; }
+.ux-pill { background: #fff8e4; border: 2px solid #ecd9b4; border-radius: 999px; box-shadow: 0 3px 0 rgba(214,176,100,.3); }
+.ux-pill button { background: #f4c95d; color: #4b381b; box-shadow: 0 3px 0 #d1a13a; border-radius: 999px; }
+.ux-badge { background: #fff0cd; color: #b0791f; }
+.ux-handwrite, .ux-tipbox, .ux-sent-box { background: #fff9ea; border: 2px dashed #e5cfa4; border-radius: 16px; }
+.ux-btn {
+  background: #fffaf0; border: 2px solid #e6cfa4; border-bottom-width: 3px;
+  border-radius: 999px; color: #51412c; box-shadow: 0 3px 0 rgba(200,165,105,.35);
+  font-family: inherit;
+}
+.ux-btn.primary { background: #ffd45e; border-color: #e6bb54; color: #4b381b; box-shadow: 0 3px 0 #d1a13a; }
+.ux-btn.green { background: #a9d99c; border-color: #8fc183; color: #33452a; box-shadow: 0 3px 0 #79aa6f; }
+body.ux-shawn .ux-btn.primary { background: #9ccbf2; border-color: #83b3e0; color: #2c4a68; box-shadow: 0 3px 0 #6fa9d8; }
+.ux-rate { background: #fffaf0; border: 2px solid #e6cfa4; border-radius: 999px; }
+.ux-rate.on { background: #ffd45e; border-color: #e6bb54; color: #4b381b; box-shadow: 0 3px 0 #d1a13a; }
+.ux-mascot-box { background: #fff0cd; border: 2px solid #eed49b; border-radius: 18px; }
+.ux-shelf { background: #fffdf5; border: 2.5px solid #ecd9b4; border-radius: 24px; box-shadow: var(--hd-shadow); }
+.ux-book-chip { background: #fff7e6; border: 2px solid #ecd9b4; border-radius: 16px; }
+.ux-more-chip { border: 2px dashed #e5cfa4; background: #fffdf5; border-radius: 16px; }
+.ux-backbar button {
+  background: #fff8e4; border: 2px solid #e6cfa4; border-bottom-width: 3px;
+  color: #86632a; border-radius: 999px; box-shadow: 0 3px 0 rgba(200,165,105,.35);
+}
+.ux-backbar button:hover { box-shadow: 0 5px 0 rgba(200,165,105,.35); }
+body.ux-on #page-listen .listen-tip { background: #fff6df; border: 2px dashed #e5cfa4; border-radius: 16px; }
+body.ux-on #page-listen .listen-card { border-radius: 18px; border: 2px solid #ecd9b4; }
+
+/* 顶部设置面板 / 批改面板跟着换纸感 */
+body.ux-on .settings-panel { background: #fffdf5; border: 2.5px solid #ecd9b4; border-radius: 20px; box-shadow: var(--hd-shadow); }
+body.ux-on .gg-panel { background: #fffdf5; border: 2.5px solid #ecd9b4; border-radius: 20px; box-shadow: var(--hd-shadow); }
+
+/* 旧版左侧栏 / 岛屿不再生成，保险隐藏 */
+body.ux-on .ux-rail, body.ux-on .ux-island, body.ux-on #ux-path { display: none !important; }
+
+@media (max-width: 620px) {
+  body.ux-on .wrap { padding: 14px 14px 100px; }
+  .hd-title { font-size: 27px; }
+  .hd-switch button { font-size: 16px; }
+  .hd-trail { height: 760px; }
+  .hd-crayon .hd-body { font-size: 14px; padding: 0 11px; }
+  .hd-crayon { height: 42px; }
+  .hd-crayon .hd-cap { height: 42px; border-radius: 21px 0 0 21px; }
+  .hd-crayon .hd-body { height: 42px; }
+  .hd-crayon .hd-tip { border-top-width: 21px; border-bottom-width: 21px; }
+  .hd-mascot { width: 120px; }
+  .hd-sun-badge { width: 84px; height: 84px; right: -6px; }
+  .hd-sun-badge svg { width: 64px; height: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hd-bubble, .hd-sun-badge, .hd-flower { animation: none !important; }
+}

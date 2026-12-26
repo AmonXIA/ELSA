@@ -1,10 +1,11 @@
 /* Elsa数学小练 · Service Worker（离线缓存） */
-const CACHE = 'elsa-math-v54';
+const CACHE = 'elsa-math-v55';
 const ASSETS = [
   './elsa.html',
   './css/app.css',
   './css/shadowing.css',
   './css/ui-refresh.css',
+  './css/ui-handdrawn.css',
   './css/tutor.css',
   './css/parent-board.css',
   './js/data-listen.js',
