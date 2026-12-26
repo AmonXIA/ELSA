@@ -400,23 +400,45 @@
 #tutor-drawer.full .tu-msg { max-width: min(780px, 94%); font-size: 15px; }
 #tutor-drawer.full .tu-inputbar { padding: 12px 22px 16px; }
 #tu-full.on { flex: none; }
+/* 拖动分隔条：默认只在全屏识图分栏时出现 */
+.tu-split { display: none; }
+.tu-split-tip { display: none; }
+body.tu-splitting { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
+body.tu-splitting * { cursor: col-resize !important; }
 
 @media (min-width: 900px) {
   #tutor-drawer.full.photo-mode .tu-panel {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(380px, 44%);
+    grid-template-columns: minmax(240px, var(--tu-photo-w, 56%)) 12px minmax(320px, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas: "head head" "photo chat" "photo input";
+    grid-template-areas: "head head head" "photo split chat" "photo split input";
   }
   #tutor-drawer.full.photo-mode .tu-head { grid-area: head; }
   #tutor-drawer.full.photo-mode .tu-photo-bar { grid-area: photo; }
+  #tutor-drawer.full.photo-mode .tu-split { grid-area: split; }
   #tutor-drawer.full.photo-mode .tu-msgs { grid-area: chat; min-height: 0; }
   #tutor-drawer.full.photo-mode .tu-inputbar { grid-area: input; }
   #tutor-drawer.full.photo-mode .tu-ctx { display: none !important; }
+  #tutor-drawer.full.photo-mode .tu-split {
+    display: flex; align-items: center; justify-content: center;
+    background: #f3e6c9; border-left: 2px dashed #ecd9b4; border-right: 2px dashed #ecd9b4;
+    cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+    transition: background .15s ease;
+  }
+  #tutor-drawer.full.photo-mode .tu-split:hover, body.tu-splitting .tu-split { background: #fff0cd; }
+  #tutor-drawer.full.photo-mode .tu-split::after {
+    content: ""; width: 6px; height: 58px; border-radius: 999px; background: #e6bb54;
+    box-shadow: 0 2px 0 #d1a13a;
+    background-image: repeating-linear-gradient(180deg, rgba(255,255,255,.7) 0 2px, transparent 2px 7px);
+  }
   #tutor-drawer.full.photo-mode .tu-photo-bar {
     display: flex !important; flex-direction: column; align-items: stretch; gap: 12px;
-    margin: 0; padding: 18px; border: 0; border-right: 2px dashed #ecd9b4;
+    margin: 0; padding: 18px; border: 0;
     border-radius: 0; background: #fff6df; overflow: hidden;
+  }
+  #tutor-drawer.full.photo-mode .tu-split-tip {
+    display: block; flex: none; text-align: center; font-style: normal;
+    font-size: 12px; font-weight: 700; color: #9b8567;
   }
   #tutor-drawer.full.photo-mode .tu-photo-stage {
     flex: 1 1 auto; min-height: 0; width: 100%;
@@ -431,7 +453,6 @@
   }
   #tutor-drawer.full.photo-mode .tu-photo-bar button { align-self: center; }
   #tutor-drawer.full.photo-mode .tu-msgs { padding: 20px 26px; }
-  #tutor-drawer.full.photo-mode .tu-inputbar { border-left: 2px dashed #ecd9b4; }
 }
 /* 窄屏 / 竖屏 iPad：仍是上下紧凑布局，题图保持顶部缩略条 */
 @media (max-width: 899px) {

@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=84';
+  var FACE = './assets/fox-teacher.png?v=85';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -475,6 +475,7 @@
         '</div>' +
         '<div class="tu-ctx" id="tu-ctx" style="display:none"></div>' +
         '<div class="tu-photo-bar" id="tu-photo-bar" style="display:none"></div>' +
+        '<div class="tu-split" id="tu-split" title="拖动调整左右比例（双击还原默认）"></div>' +
         '<div class="tu-msgs" id="tu-msgs"></div>' +
         '<div class="tu-inputbar">' +
           '<button type="button" class="tu-mic" id="tu-mic" title="点一下说话，自动转成文字">🎤</button>' +
@@ -504,6 +505,7 @@
       if (!state.voiceOn) stopSpeech();
     });
     d.querySelector('#tu-full').addEventListener('click', function () { setFull(!state.full); });
+    initSplit();
     /* 暂停 / 重听 / 试听 / 停止 / 接口设置 / 快捷提问等按钮整行移除：
        抽屉只保留「提问 + 拍题 + 听讲解」，减少孩子端的操作负荷。 */
     /* ===== 拍题：拍照 / 选一张题目照片 → 视觉模型读题 → SSE 流式讲解 + 逐句朗读 ===== */
@@ -699,6 +701,7 @@
     state.full = !!on;
     d.classList.toggle('full', !!on);
     d.classList.toggle('photo-mode', !!on && !!state.photo);
+    if (on && state.photo) restoreSplit();   /* 恢复上次调好的左右比例 */
     var b = document.getElementById('tu-full');
     if (b) {
       b.textContent = on ? '⤢ 退出全屏' : '⛶ 全屏';
@@ -721,6 +724,78 @@
   document.addEventListener('fullscreenchange', relocateOverlays);
   document.addEventListener('webkitfullscreenchange', relocateOverlays);
 
+  /* ===== 全屏分栏：拖中间分隔条手动调左右比例，比例记在本机 ===== */
+  var SPLIT_KEY = 'elsa_tutor_split_v1';
+  var SPLIT_LEFT_MIN = 240, SPLIT_RIGHT_MIN = 320, SPLIT_GAP = 12;
+  function splitPanel() {
+    var d = document.getElementById('tutor-drawer');
+    return d ? d.querySelector('.tu-panel') : null;
+  }
+  function splitLimits() {
+    var p = splitPanel();
+    var w = p ? p.getBoundingClientRect().width : window.innerWidth;
+    return { min: SPLIT_LEFT_MIN, max: Math.max(SPLIT_LEFT_MIN, w - SPLIT_RIGHT_MIN - SPLIT_GAP) };
+  }
+  function applySplit(px, save) {
+    var p = splitPanel(); if (!p) return;
+    var l = splitLimits();
+    var w = Math.round(Math.max(l.min, Math.min(l.max, Number(px) || l.min)));
+    p.style.setProperty('--tu-photo-w', w + 'px');
+    if (save) { try { localStorage.setItem(SPLIT_KEY, String(w)); } catch (e) {} }
+  }
+  function restoreSplit() {
+    var p = splitPanel(); if (!p) return;
+    var v = 0;
+    try { v = parseInt(localStorage.getItem(SPLIT_KEY) || '0', 10) || 0; } catch (e) {}
+    if (v) applySplit(v, false);
+    else p.style.removeProperty('--tu-photo-w');
+  }
+  function initSplit() {
+    var s = document.getElementById('tu-split');
+    if (!s || s.getAttribute('data-ready')) return;
+    s.setAttribute('data-ready', '1');
+    var drag = null;
+    function photoW() {
+      var bar = document.getElementById('tu-photo-bar');
+      return bar ? bar.getBoundingClientRect().width : window.innerWidth * .56;
+    }
+    s.addEventListener('pointerdown', function (e) {
+      /* Apple Pencil 悬停不触发，必须真的按下/接触 */
+      if (e.pointerType === 'pen' && !e.buttons && !e.pressure) return;
+      if (getComputedStyle(s).display === 'none') return;
+      drag = { x: e.clientX, w: photoW() };
+      try { s.setPointerCapture(e.pointerId); } catch (er) {}
+      document.body.classList.add('tu-splitting');
+      e.preventDefault();
+    });
+    s.addEventListener('pointermove', function (e) {
+      if (!drag) return;
+      applySplit(drag.w + (e.clientX - drag.x), false);
+      e.preventDefault();
+    });
+    function endDrag(e) {
+      if (!drag) return;
+      drag = null;
+      document.body.classList.remove('tu-splitting');
+      try { s.releasePointerCapture(e.pointerId); } catch (er) {}
+      applySplit(photoW(), true);   /* 记下用户调好的比例 */
+    }
+    s.addEventListener('pointerup', endDrag);
+    s.addEventListener('pointercancel', endDrag);
+    s.addEventListener('dblclick', function () {
+      try { localStorage.removeItem(SPLIT_KEY); } catch (e) {}
+      var p = splitPanel();
+      if (p) p.style.removeProperty('--tu-photo-w');
+      tuToast('左右比例已还原');
+    });
+    /* 旋转屏幕 / 改窗口大小后，把已保存的宽度重新夹到可用范围内 */
+    window.addEventListener('resize', function () {
+      var p = splitPanel(); if (!p) return;
+      var v = parseInt(getComputedStyle(p).getPropertyValue('--tu-photo-w'), 10);
+      if (v) applySplit(v, false);
+    });
+  }
+
   /* 拍题模式：本次请求会额外带一张题目照片，历史里只留文字，避免每轮都重发大图 */
   var PHOTO_SYS = '\n用户上传了一张题目照片（可能是框选出来的某一道题）。请先看清照片里的题干、图形、数据和选项，再按下面精简结构讲，只讲重点、别展开太多：' +
     '\n【读题】一句话说清给了什么、求什么；只列最关键的已知条件（几何题写清角度、边长、位置关系），不要抄题干。' +
@@ -740,6 +815,7 @@
         bar.style.display = 'flex';
         bar.innerHTML = '<div class="tu-photo-stage"><img src="' + state.photo + '" alt="题目照片"></div>' +
           '<span>📷 正在看这张题目照片 · 点图片可放大 · 可以继续打字或语音追问</span>' +
+          '<em class="tu-split-tip">↔ 拖中间分隔条可调整左右比例（双击还原）</em>' +
           '<button type="button" id="tu-photo-clear">移除</button>';
         var c = bar.querySelector('#tu-photo-clear');
         if (c) c.addEventListener('click', function () {
