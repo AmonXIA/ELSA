@@ -4937,7 +4937,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v68 拍题可框选题目、图片放大查看、豆包感自然语音'
+  var BUILD_TAG = '2026-12-26 v69 硅基流动接口已代配置：拍题识图 / 豆包感童声朗读 / 在线听写'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

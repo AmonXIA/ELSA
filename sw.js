@@ -1,5 +1,5 @@
 /* Elsa数学小练 · Service Worker（离线缓存） */
-const CACHE = 'elsa-math-v68';
+const CACHE = 'elsa-math-v69';
 const ASSETS = [
   './elsa.html',
   './css/app.css',
@@ -15,6 +15,7 @@ const ASSETS = [
   './js/data-listen-sentzh.js',
   './js/data.js',
   './js/app.js',
+  './js/ai-config.local.js',
   './js/modules/shadowing.js',
   './js/modules/ui-refresh.js',
   './js/modules/tutor.js',
