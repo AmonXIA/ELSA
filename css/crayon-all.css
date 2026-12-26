@@ -239,3 +239,120 @@ body.ux-on :is(.mult-table-title, .mult-row-title, .mult-row-note, .mult-questio
 @keyframes shAllPop { 0% { transform: scale(.85); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
 body.ux-on .sh-progress { background: none; color: #8a7659; font-weight: 800; }
 body.ux-on .sh-voice { color: #a2764a; }
+
+/* ---- 15. 卡通形象随打卡进度沿 S 形路径逐站前进 ---- */
+.hd-mascot {
+  transition: left .85s cubic-bezier(.34, 1.15, .64, 1), top .85s cubic-bezier(.34, 1.15, .64, 1);
+}
+.hd-mascot.hd-hop { animation: hdMascotHop .85s ease-out; }
+@keyframes hdMascotHop {
+  0%   { transform: translate(-50%, -50%) rotate(0); }
+  28%  { transform: translate(-50%, -76%) rotate(-7deg); }
+  58%  { transform: translate(-50%, -58%) rotate(5deg); }
+  100% { transform: translate(-50%, -50%) rotate(0); }
+}
+.hd-step-label {
+  position: absolute; z-index: 5; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 5px 12px; border: 2px dashed #e3bd68; border-radius: 999px;
+  background: #fff8dd; box-shadow: 2px 3px 0 rgba(214, 176, 100, .4);
+  color: #6b5324; white-space: nowrap; pointer-events: none;
+  transition: left .85s cubic-bezier(.34, 1.15, .64, 1), top .85s cubic-bezier(.34, 1.15, .64, 1);
+}
+.hd-step-label b { font-size: 12.5px; font-weight: 900; }
+.hd-step-label span { font-size: 10.5px; font-weight: 800; opacity: .72; }
+/* 已打卡站点打勾、当前站点描边 */
+#hd-trail [data-station].hd-station-done::after {
+  content: "✓"; position: absolute; top: -13px; right: -9px;
+  width: 26px; height: 26px; line-height: 23px; text-align: center;
+  border: 2px solid #d0a63c; border-radius: 50%;
+  background: #ffd767; color: #5b4218; font-size: 15px; font-weight: 900;
+  box-shadow: 1px 2px 0 rgba(190, 145, 50, .45); pointer-events: none;
+}
+#hd-trail [data-station].hd-station-current {
+  outline: 3px dashed #e9b744; outline-offset: 6px; border-radius: 16px;
+}
+
+/* ---- 16. 小狐狸答疑：圆形 🦊 按钮（去掉文字，iPad 可用宽度更大） ---- */
+body.ux-on #tutor-fab {
+  width: 60px; height: 60px; padding: 0; gap: 0;
+  justify-content: center; align-items: center; border-radius: 50%;
+  border: 2px solid #e6bb54; box-shadow: 0 4px 0 #d1a13a, 0 8px 18px rgba(158,116,58,.22);
+}
+body.ux-on #tutor-fab img { width: 46px; height: 46px; }
+body.ux-on #tutor-fab .tu-pulse { top: -1px; right: -1px; }
+@media (max-width: 640px) {
+  body.ux-on #tutor-fab { width: 54px; height: 54px; }
+  body.ux-on #tutor-fab img { width: 42px; height: 42px; }
+}
+
+/* ---- 17. iPad / 大屏：整体布局放宽，蜡笔组件同步放大 ---- */
+@media (min-width: 768px) {
+  body.ux-on .wrap { max-width: 1180px; padding: 20px 40px 120px; }
+  body.ux-on .page:not(#page-dashboard) { padding: 26px 36px; }
+  body.ux-on .hd-flower, body.ux-on .hd-flower-seeds { max-width: 620px; }
+  body.ux-on .hd-trail { max-width: 500px; height: 980px; }
+  body.ux-on .ux-focus-grid { grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; }
+  body.ux-on .top-actions { right: 26px; }
+}
+@media (min-width: 1024px) {
+  body.ux-on .wrap { max-width: 1340px; padding: 22px 52px 130px; }
+  body.ux-on .hd-flower, body.ux-on .hd-flower-seeds { max-width: 660px; }
+  body.ux-on .hd-trail { max-width: 560px; height: 1040px; }
+  body.ux-on .ux-focus-grid { grid-template-columns: minmax(0, 1fr) 380px; }
+}
+
+/* ---- 18. 蜡笔彩铅风格收尾：清掉最后一批冷蓝 / 紫灰 / 黑边 / 深底 ---- */
+body.ux-on :is(.ux-eyebrow, .ux-links, .ux-links span, .li-t, .xm-note, .xm-link, .xm-link span,
+  .intro, .q, .q-text, .toggle, .st-mode, .refresh button, .listen-player .lp-note,
+  .listen-player .lp-lab, .listen-player .lp-time, .mult-question, .mult-row-title,
+  .mult-row-note, .oral-list, .flash-item summary, .ai-field, .wb-a summary, .wb-empty) {
+  color: #6f5a3e;
+}
+body.ux-on :is(.vrow.op, details.answers summary, .add-wrong, .wb-type, .wb-a summary,
+  .goal-num, .goal-note a, .task-timer, .pts-stat b, .sec-score, .jar-today, .log-stat,
+  .ph-all summary, .ph-all-group, .listen-today-h, .listen-sec h3, .listen-sec .ls-row b,
+  .listen-player button, .listen-player .lp-sel, .listen-back button, .listen-item .li-t,
+  .grade-bar button, .ph-grade-btn, .gg-head, .modal-head h2, .card-head, .page-title,
+  .task-title, .log-book, .cal-head, .cal-num, .pts-rules h3, .pts-history h3) {
+  color: #8a6414;
+}
+body.ux-on :is(.ux-card.ux-blue, section.mod, section.type) {
+  background-color: #fffdf5;
+  background-image: repeating-linear-gradient(112deg, rgba(224,180,100,.055) 0 1px, transparent 1px 6px);
+  border: 2.5px solid #e7cd9f;
+  border-radius: 18px 22px 16px 20px / 20px 16px 22px 18px;
+  box-shadow: 0 5px 0 rgba(214,178,110,.26), 0 10px 22px rgba(158,116,58,.10);
+}
+body.ux-on :is(.controls button, .primary-btn, .task-btn, .modal-actions button,
+  .mod-toolbar button, .refresh button, .points-bar button, .grade-bar button):hover {
+  border-color: #e6bb54; color: #8a6414;
+}
+body.ux-on :is(.vmk, .vcol .vmk, input.vmk, .ans-input:focus, .st-mini.st-wipe,
+  button.st-mini.st-mode, .st-mini.st-mode, .listen-player .lp-seg) {
+  border: 2px dashed #e5cfa4; background-color: #fffaf0; color: #51412c;
+}
+body.ux-on #toast {
+  background: #fff6df; color: #5b4218; border: 2.5px solid #e9b94e;
+  box-shadow: 0 4px 0 #d1a13a, 0 10px 22px rgba(158,116,58,.18);
+  font-weight: 900; font-family: inherit;
+}
+body.ux-on .ux-links span:hover { color: #a55f1d; }
+body.ux-on .ux-step-label, body.ux-on .hd-step-label { color: #6b5324; }
+
+/* ---- 19. 最后一轮：设置项 / 工具条 / 家长看板日历的蓝灰字与蓝底 ---- */
+body.ux-on :is(.sp-item b, .sp-head, .sp-item small, .mod-toolbar button,
+  .refresh button, .pb-sub, .pb-wlab, .pb-day, .pb-rules, .pb-table, .pb-card h3 em) {
+  color: #6f5a3e;
+}
+body.ux-on .sp-item:hover { background: #fff6df; }
+body.ux-on .pb-day { background: #fff7e6; border-color: #ecd9b4; color: #6f5a3e; }
+body.ux-on .pb-day.done { background: #e8f4de; color: #5d8a4c; }
+body.ux-on .pb-day.today { outline: 2px solid #e6a84e; }
+body.ux-on .pb-day.empty { background: transparent; }
+body.ux-on .tu-head img { background: #fff0cd; border: 2px solid #e6bb54; }
+body.ux-on .tu-inputbar .tu-mic { background: #fff6df; border-color: #e6cfa4; color: #8a6414; }
+body.ux-on .pb-head p, body.ux-on .pb-table th { color: #9b8567; }
+body.ux-on .pb-table td { color: #6f5a3e; }
+body.ux-on .pb-table th, body.ux-on .pb-table td { border-bottom: 1px dashed #ecd9b4; }
+body.ux-on .pb-actions { border-top: 2px dashed #ecd9b4; }

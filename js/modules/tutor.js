@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=44';
+  var FACE = './assets/fox-teacher.png?v=62';
   var FOCUS_SEC = 45 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -333,7 +333,8 @@
     if (document.getElementById('tutor-drawer')) return;
     var fab = document.createElement('button');
     fab.id = 'tutor-fab'; fab.type = 'button';
-    fab.innerHTML = '<img src="' + FACE + '" alt="小狐狸老师"><span>小狐狸答疑</span><i class="tu-pulse"></i>';
+    fab.title = '小狐狸答疑'; fab.setAttribute('aria-label', '小狐狸答疑');
+    fab.innerHTML = '<img src="' + FACE + '" alt="小狐狸老师"><i class="tu-pulse"></i>';
     fab.addEventListener('click', function () { Tutor.open(); });
     document.body.appendChild(fab);
 

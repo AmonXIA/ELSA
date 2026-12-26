@@ -164,7 +164,7 @@ body.ux-shawn .hd-seed { border-color: #b6d5ef; background: #f3faff; color: #3f6
 .hd-trail-svg path { fill: none; } /* 格子靠 dasharray，绝不能用 round 圆帽，否则每段互相盖住变纯色带 */
 .hd-mascot {
   position: absolute; z-index: 3; width: 150px; transform: translate(-50%, -50%);
-  pointer-events: none; /* 形象固定，不随打卡内容移动、不挡按钮 */
+  pointer-events: none; /* 不挡按钮；位置由打卡进度驱动 */
 }
 .hd-mascot { width: 150px; filter: drop-shadow(0 8px 8px rgba(150,110,60,.22)); }
 /* 小熊统一到参考图的棕色彩铅质感（保留原蓝色形象文件，仅首页主视觉调色） */

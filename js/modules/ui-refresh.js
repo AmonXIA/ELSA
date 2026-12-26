@@ -102,8 +102,10 @@
       '<path d="' + TRAIL_D + '" stroke="#fff" stroke-width="2" stroke-dasharray="7 13" opacity=".5"/>' +
       '</svg>';
   }
-  function crayon(color, label, left, top, act, extra) {
-    return '<button type="button" class="hd-crayon hd-' + color + (extra ? ' ' + extra : '') + '" style="left:' + left + '%;top:' + top + '%" onclick="' + act + '">' +
+  function crayon(color, label, left, top, act, extra, station) {
+    return '<button type="button" class="hd-crayon hd-' + color + (extra ? ' ' + extra : '') + '"' +
+      (station != null ? ' data-station="' + station + '"' : '') +
+      ' style="left:' + left + '%;top:' + top + '%" onclick="' + act + '">' +
       '<span class="hd-cap"></span><span class="hd-body">' + esc(label) + '</span><span class="hd-tip"></span></button>';
   }
 
@@ -277,29 +279,111 @@
   var trail = document.createElement('div');
   trail.id = 'hd-trail';
   trail.className = 'hd-trail';
-  var heroImg = isShawn ? './assets/shawn-bear.png?v=61' : './assets/elsa-bunny.png?v=61';
+  var heroImg = isShawn ? './assets/shawn-bear.png?v=62' : './assets/elsa-bunny.png?v=62';
   var t = trailSvg();
   if (isShawn) {
-    t += '<img class="hd-mascot hd-bear" style="left:48%;top:16%" src="' + heroImg + '" alt="Shawn 小熊">';
+    t += '<img class="hd-mascot hd-bear" id="hd-mascot" style="left:59%;top:12%" src="' + heroImg + '" alt="Shawn 小熊">';
     t += '<div class="hd-bubble hd-start" style="left:80%;top:19%" onclick="Tutor.startFocus()">START</div>';
-    t += '<button type="button" class="hd-dot-step" style="left:36%;top:40%" onclick="' + modAct('sx-calc') + '"><i></i>第一站</button>';
-    t += crayon('blue', '数学计算', 52, 50, modAct('sx-calc'));
-    t += crayon('rose', '数学思维', 29, 61, modAct('sx-math'));
-    t += crayon('yellow', '英语语法', 39, 72, modAct('sx-eng'));
-    t += crayon('green', '45分钟闯关', 55, 82, 'Tutor.startFocus()');
+    t += '<button type="button" class="hd-dot-step" data-station="1" style="left:36%;top:40%" onclick="' + modAct('sx-calc') + '"><i></i>第一站</button>';
+    t += crayon('blue', '数学计算', 52, 50, modAct('sx-calc'), null, 2);
+    t += crayon('rose', '数学思维', 29, 61, modAct('sx-math'), null, 3);
+    t += crayon('yellow', '英语语法', 39, 72, modAct('sx-eng'), null, 4);
+    t += crayon('green', '45分钟闯关', 55, 82, 'Tutor.startFocus()', null, 5);
   } else {
-    t += crayon('green', 'START', 56, 4, "showPage('listen')", 'hd-start-crayon');
-    t += '<img class="hd-mascot" style="left:38%;top:20%" src="' + heroImg + '" alt="Elsa 小兔">';
+    t += crayon('green', 'START', 56, 4, "showPage('listen')", 'hd-start-crayon', 0);
+    t += '<img class="hd-mascot" id="hd-mascot" style="left:49%;top:16%" src="' + heroImg + '" alt="Elsa 小兔">';
     t += '<div class="hd-bubble" style="left:78%;top:24%">今天读<br>(' + esc(book.title) + ')</div>';
-    t += '<button type="button" class="hd-dot-step" style="left:34%;top:41%" onclick="uxIslandStep(\'listen\',' + n + ')"><i></i>听原声</button>';
-    t += crayon('blue', '逐句跟读', 48, 51, "uxIslandStep('read'," + n + ")");
-    t += crayon('rose', '录音对比', 28, 61, "uxIslandStep('compare'," + n + ")");
-    t += crayon('yellow', '计算小练', 38, 71, modAct('calc'));
-    t += crayon('green', '思维小练', 56, 81, modAct('think'));
-    t += '<div class="hd-book-card" style="left:47%;top:92%" onclick="openListenArticle(' + n + ')">' + PEN_SVG + '<span>' + esc(book.title) + '</span></div>';
+    t += '<button type="button" class="hd-dot-step" data-station="1" style="left:34%;top:41%" onclick="uxIslandStep(\'listen\',' + n + ')"><i></i>听原声</button>';
+    t += crayon('blue', '逐句跟读', 48, 51, "uxIslandStep('read'," + n + ")", null, 2);
+    t += crayon('rose', '录音对比', 28, 61, "uxIslandStep('compare'," + n + ")", null, 3);
+    t += crayon('yellow', '计算小练', 38, 71, modAct('calc'), null, 4);
+    t += crayon('green', '思维小练', 56, 81, modAct('think'), null, 5);
+    t += '<div class="hd-book-card" data-station="6" style="left:47%;top:92%" onclick="openListenArticle(' + n + ')">' + PEN_SVG + '<span>' + esc(book.title) + '</span></div>';
   }
+  t += '<div class="hd-step-label" id="hd-step-label"></div>';
   t += '<div class="hd-sun-badge">' + sunSvg() + '</div>';
   trail.innerHTML = t;
+
+  /* ===== 卡通形象随打卡进度沿 S 形路径逐站前进 =====
+     站点 = 路径上的蜡笔/圆点节点，done() 读的都是真实打卡数据：
+     今天完成的模块（stats.days[today].modules）、逐句跟读记录、听完打卡、专注计时。 */
+  var STATIONS = isShawn ? [
+    { name: '出发啦', x: 48, y: 16, done: function () { return true; } },
+    { name: '第一站', x: 36, y: 40, done: function (s) { return s.md('sx-calc'); } },
+    { name: '数学计算', x: 52, y: 50, done: function (s) { return s.md('sx-calc'); } },
+    { name: '数学思维', x: 29, y: 61, done: function (s) { return s.md('sx-math'); } },
+    { name: '英语语法', x: 39, y: 72, done: function (s) { return s.md('sx-eng'); } },
+    { name: '45分钟闯关', x: 55, y: 82, done: function (s) { return s.focusDone; } }
+  ] : [
+    { name: '出发啦', x: 38, y: 20, done: function () { return true; } },
+    { name: '听原声', x: 34, y: 41, done: function (s) { return s.md('listen') || s.shadowAny; } },
+    { name: '逐句跟读', x: 48, y: 51, done: function (s) { return s.shadowAny || s.bookDoneToday; } },
+    { name: '录音对比', x: 28, y: 61, done: function (s) { return s.shadowAll || s.reward || s.bookDoneToday; } },
+    { name: '计算小练', x: 38, y: 71, done: function (s) { return s.md('calc'); } },
+    { name: '思维小练', x: 56, y: 81, done: function (s) { return s.md('think'); } },
+    { name: '今日绘本', x: 47, y: 92, done: function (s) { return s.md('read') || s.bookDoneToday; } }
+  ];
+  function stationSignals() {
+    var ts = new Date(); ts.setHours(0, 0, 0, 0); ts = ts.getTime();
+    var listenDone = {}, shadowDone = {}, reward = {};
+    try { listenDone = typeof listenDoneMap === 'function' ? listenDoneMap() : (JSON.parse(lsGet('listen_done_v1') || '{}') || {}); } catch (e) {}
+    try { shadowDone = JSON.parse(lsGet('shadow_done_v1') || '{}') || {}; } catch (e) {}
+    try { reward = JSON.parse(lsGet('shadow_reward_v1') || '{}') || {}; } catch (e) {}
+    var pre = 'a' + book.n + ':';
+    var sKeys = Object.keys(shadowDone).filter(function (k) { return k.indexOf(pre) === 0; });
+    var total = 1;
+    try { total = (typeof listenSents === 'function' ? listenSents(book.en) : []).length || 1; } catch (e) {}
+    var focusDone = false;
+    try { var f = Number(localStorage.getItem('ux_focus_45_shawn') || 0); focusDone = f > 0 && f <= Date.now() && f >= ts; } catch (e) {}
+    return {
+      md: function (id) { try { return typeof moduleDone === 'function' ? !!moduleDone(id) : false; } catch (e) { return false; } },
+      shadowAny: sKeys.length > 0,
+      shadowAll: sKeys.length >= total,
+      reward: !!reward['a' + book.n],
+      bookDoneToday: !!(listenDone['a' + book.n] && Number(listenDone['a' + book.n]) >= ts),
+      focusDone: focusDone
+    };
+  }
+  var uxLastStep = -1;
+  window.uxMascotSync = function (announce) {
+    var tr = document.getElementById('hd-trail');
+    var img = document.getElementById('hd-mascot');
+    var lab = document.getElementById('hd-step-label');
+    if (!tr || !img) return;
+    var s = stationSignals();
+    var flags = STATIONS.map(function (st) { try { return !!st.done(s); } catch (e) { return false; } });
+    var doneCount = flags.filter(Boolean).length;
+    var max = STATIONS.length - 1;
+    var step = Math.min(doneCount, max);
+    var cur = STATIONS[step];
+    /* 形象站在当前站点右上方一点，避免盖住按钮；定位只改 left/top，走 CSS 过渡 */
+    var mx = Math.max(12, Math.min(82, cur.x + 11));
+    var my = Math.max(6, Math.min(88, cur.y - 4));
+    img.style.left = mx + '%';
+    img.style.top = my + '%';
+    if (lab) {
+      lab.style.left = mx + '%';
+      lab.style.top = Math.min(96, my + 10) + '%';
+      lab.innerHTML = '<b>第 ' + (step + 1) + ' / ' + STATIONS.length + ' 站 · ' + esc(cur.name) + '</b>' +
+        '<span>已打卡 ' + doneCount + ' / ' + STATIONS.length + ' 站' + (step >= max ? ' · 全部通关 🎉' : '') + '</span>';
+    }
+    tr.querySelectorAll('[data-station]').forEach(function (el) {
+      var i = +el.getAttribute('data-station');
+      el.classList.toggle('hd-station-done', !!flags[i]);
+      el.classList.toggle('hd-station-current', i === step);
+    });
+    var changed = uxLastStep >= 0 && step > uxLastStep;
+    uxLastStep = step;
+    if (changed) {
+      img.classList.remove('hd-hop');
+      void img.offsetWidth;
+      img.classList.add('hd-hop');
+      if (announce !== false && typeof toast === 'function') {
+        toast((isShawn ? '🐻 小熊' : '🐰 小兔') + '走到「' + cur.name + '」啦！已打卡 ' + doneCount + ' 站');
+      }
+    }
+    return { step: step, doneCount: doneCount, station: cur.name };
+  };
 
   /* ===== 今日焦点卡（功能按钮全部保留） ===== */
   var focus = document.createElement('div');
@@ -320,7 +404,7 @@
       '</div>' +
       '<div class="ux-side">' +
         '<div class="ux-card ux-cream">' +
-          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=61" alt="小狐狸老师"></span>' +
+          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=62" alt="小狐狸老师"></span>' +
           '<div><div class="ux-side-title">小狐狸老师 · 解题思路卡</div><div class="ux-side-sub">流式语音讲题 · 可随时追问</div></div></div>' +
           '<ol class="ux-steps"><li>含 x 的项移到左边，记得变号</li><li>常数项移到右边，合并同类项</li><li>系数化 1，代回检验</li></ol>' +
           '<div class="ux-tipbox">先自己想 30 秒～ 答错自动由小狐狸流式语音讲解，还能一题一题追问。</div>' +
@@ -360,7 +444,7 @@
         '</div>' +
       '</div>' +
       '<div class="ux-side"><div class="ux-card">' +
-        '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/elsa-bunny.png?v=61" alt="花园小兔伙伴"></span>' +
+        '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/elsa-bunny.png?v=62" alt="花园小兔伙伴"></span>' +
         '<div><div class="ux-side-title">伴读小任务</div><div class="ux-side-sub">花园小兔陪你读</div></div></div>' +
         '<div class="ux-tipbox" style="margin-top:10px">' +
           (book.words && book.words.length ? '<b>生词：</b>' + esc(book.words.slice(0, 3).map(function (w) { return w[0]; }).join(' · ')) + '<br><br>' : '') +
@@ -464,4 +548,23 @@
     });
   };
   if (isShawn) { uxTickFocus(); setInterval(uxTickFocus, 1000); }
+
+  /* ===== 打卡数据变化 → 立即让吉祥物前进一站 ===== */
+  function wrapFn(obj, key) {
+    if (!obj || typeof obj[key] !== 'function') return;
+    var orig = obj[key];
+    obj[key] = function () {
+      var r = orig.apply(this, arguments);
+      try { window.uxMascotSync(); } catch (e) {}
+      return r;
+    };
+  }
+  wrapFn(window, 'completeModule');
+  wrapFn(window, 'listenMarkDone');
+  wrapFn(window.ElsaShadowing, 'toggleDone');
+  wrapFn(window.ElsaShadowing, 'playAll');
+  try { window.addEventListener('storage', function () { window.uxMascotSync(); }); } catch (e) {}
+  /* 兜底轮询：任何没走上述入口的打卡（如另一标签页、批改后自动记录）也能同步 */
+  setInterval(function () { try { window.uxMascotSync(); } catch (e) {} }, 1500);
+  window.uxMascotSync(false);
 })();

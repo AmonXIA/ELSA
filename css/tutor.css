@@ -16,8 +16,8 @@
 /* ------ 悬浮答疑按钮 ------ */
 #tutor-fab {
   position: fixed; right: 24px; bottom: 26px; z-index: 880;
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 18px 8px 8px; border: 0; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  width: 58px; height: 58px; padding: 0; border: 0; border-radius: 50%;
   background: var(--accent, var(--tu-green)); color: #fff;
   font-weight: 800; font-size: 13px; cursor: pointer;
   box-shadow: 0 4px 0 var(--accent-dark, var(--tu-green-dark)), 0 8px 18px rgba(0,0,0,.14);
@@ -26,7 +26,7 @@
 }
 #tutor-fab:hover { transform: translateY(-3px); box-shadow: 0 7px 0 var(--accent-dark, var(--tu-green-dark)), 0 12px 24px rgba(0,0,0,.18); }
 #tutor-fab:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--accent-dark, var(--tu-green-dark)); }
-#tutor-fab img { width: 36px; height: 36px; border-radius: 50%; background: #fff; object-fit: contain; }
+#tutor-fab img { width: 44px; height: 44px; border-radius: 50%; background: #fff; object-fit: contain; }
 #tutor-fab .tu-pulse {
   position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--tu-green); border: 2px solid #fff; animation: uxPulse 1.6s ease-in-out infinite;
@@ -283,7 +283,8 @@
 .wb-tutor-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #e0ad00; }
 
 @media (max-width: 640px) {
-  #tutor-fab { bottom: 18px; right: 12px; font-size: 12px; padding: 7px 13px 7px 7px; }
+  #tutor-fab { bottom: 18px; right: 12px; width: 52px; height: 52px; }
+  #tutor-fab img { width: 40px; height: 40px; }
   .tf-card, .tf-summary { padding: 16px; }
   .tf-q { font-size: 18px; }
   .tf-title { font-size: 17px; }
