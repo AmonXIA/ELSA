@@ -390,25 +390,27 @@
     };
     reader.readAsText(file); ev.target.value = '';
   }
-  // 打印错题本：不弹新窗口（iPad 上弹窗会让人退不出来），直接在本页切换成打印视图
-  function closePrintView() {
-    document.body.classList.remove('printing-wb');
-    const node = document.getElementById('wb-print');
-    if (node) node.remove();
-  }
-  function printWrongBook() {
-    if (!wrongBook.length) { toast('错题本为空'); return; }
+  // 错题本打印：不弹新窗口（iPad 上弹窗会让人退不出来），在本页切换成打印视图。
+  // 内容在打印前冻结；Chrome/Edge 弹出打印对话框、切换打印机时可能提前触发 afterprint，
+  // 绝不能在那时立刻销毁视图，否则预览/实际打印的内容会变回原页面。
+  let printViewHtml = '';
+  let printCleanupTimer = null;
+  let printSeq = 0;
+  function buildPrintHtml() {
     let html = '<h1>我的错题本</h1><p class="pmeta">共 ' + wrongBook.length + ' 题 · ' + new Date().toLocaleString() + '</p>';
     wrongBook.forEach(function (w, i) {
-      html += '<div class="pitem"><div class="ptag">' + escapeHtml(w.typeTitle) + '</div>'
+      html += '<div class="pitem"><div class="ptag">' + escapeHtml(w.typeTitle || '') + '</div>'
         + '<div class="pq">' + (i + 1) + '、' + escapeHtml(w.q) + '</div>'
-        + '<div class="pa">答案：' + escapeHtml(w.a) + '</div></div>';
+        + '<div class="pa">答案：' + escapeHtml(w.a == null ? '' : w.a) + '</div></div>';
     });
+    return html;
+  }
+  function mountPrintView() {
     const old = document.getElementById('wb-print');
     if (old) old.remove();
     const box = document.createElement('div');
     box.id = 'wb-print';
-    box.innerHTML = html;
+    box.innerHTML = printViewHtml;
     const back = document.createElement('button');
     back.id = 'wb-print-back';
     back.type = 'button';
@@ -418,12 +420,51 @@
     document.body.appendChild(box);
     document.body.classList.add('printing-wb');
     try { window.scrollTo(0, 0); } catch (e) {}
-    const done = function () {
-      window.removeEventListener('afterprint', done);
-      closePrintView();
+  }
+  function closePrintView() {
+    if (printCleanupTimer) { clearTimeout(printCleanupTimer); printCleanupTimer = null; }
+    printSeq++;
+    window.removeEventListener('beforeprint', onBeforePrint);
+    window.removeEventListener('afterprint', onAfterPrint);
+    document.body.classList.remove('printing-wb');
+    const node = document.getElementById('wb-print');
+    if (node) node.remove();
+    printViewHtml = '';
+  }
+  function onBeforePrint() {
+    if (printCleanupTimer) { clearTimeout(printCleanupTimer); printCleanupTimer = null; }
+    if (!printViewHtml) return;
+    /* 对话框反复刷新时，用冻结的 HTML 原样重建，保证看到的始终是同一份错题 */
+    if (!document.getElementById('wb-print')) mountPrintView();
+    document.body.classList.add('printing-wb');
+  }
+  function onAfterPrint() {
+    if (printCleanupTimer) clearTimeout(printCleanupTimer);
+    const seq = ++printSeq;
+    let tries = 0;
+    const check = function () {
+      if (!printViewHtml || seq !== printSeq) return;
+      let stillPrinting = false;
+      try { stillPrinting = !!(window.matchMedia && window.matchMedia('print').matches); } catch (e) {}
+      /* 打印对话框打开时页面通常失焦；预览未结束就继续等，不销毁视图 */
+      const busy = stillPrinting || (document.hasFocus && !document.hasFocus());
+      if (busy && ++tries < 30) { printCleanupTimer = setTimeout(check, 800); return; }
+      if (busy) return;   // 等太久就放弃自动返回，保留视图由用户点「← 返回错题本」
+      printCleanupTimer = setTimeout(function () {
+        printCleanupTimer = null;
+        if (seq === printSeq && printViewHtml) closePrintView();
+      }, 1200);
     };
-    window.addEventListener('afterprint', done);
-    setTimeout(function () { try { window.print(); } catch (e) {} }, 80);
+    printCleanupTimer = setTimeout(check, 600);
+  }
+  function printWrongBook() {
+    if (!wrongBook.length) { toast('错题本为空'); return; }
+    closePrintView();                 // 清掉上一次残留与监听
+    printViewHtml = buildPrintHtml(); // 冻结本次内容，打印期间不再读 wrongBook
+    mountPrintView();
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    try { window.print(); } catch (e) { toast('调不起打印，可点「← 返回错题本」'); }
   }
   // ===== 分步批改：逐行验算学生自己写的步骤，指出第几步不成立 =====
   // ===== AI 读草稿：把手写草稿图片交给视觉模型，直接指出错在哪一步 =====
@@ -5030,7 +5071,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v92 试卷提交自动整理错题：照片AI识别回填 + 按科目自动入错题本去重'
+  var BUILD_TAG = '2026-12-27 v93 打印错题本修复：冻结打印内容、选打印机时视图不再被提前销毁'
   window.__BUILD_TAG = BUILD_TAG;
 
   /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====
@@ -5132,12 +5173,12 @@ function reciteBodyHTML(cfg) {
   const pattern = new RegExp(Object.keys(icons).join('|'), 'gu');
   function decorate(root) {
     if (root.nodeType !== 1 && root.nodeType !== 3) return;
-    if (root.nodeType === 1 && root.matches('script,style,.art-icon')) return;
+    if (root.nodeType === 1 && root.matches('script,style,.art-icon,#wb-print')) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const nodes = root.nodeType === 3 ? [root] : [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     nodes.forEach(node => {
-      if (!node.parentElement || node.parentElement.closest('script,style,.art-icon,ol.problems,.calc-item,.vcol,.answer-list,.reveal,.wb-q,.wb-a,.log-body,.scratch-tools,.st-mini,.st-mode')) return;
+      if (!node.parentElement || node.parentElement.closest('script,style,.art-icon,#wb-print,ol.problems,.calc-item,.vcol,.answer-list,.reveal,.wb-q,.wb-a,.log-body,.scratch-tools,.st-mini,.st-mode')) return;
       const value = node.nodeValue;
       pattern.lastIndex = 0;
       if (!pattern.test(value)) return;

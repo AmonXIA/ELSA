@@ -294,6 +294,10 @@
   body.theme-shawn #wb-print-back { background: linear-gradient(135deg, #3d7fd0, #6aa6e8); }
   @media print {
     #wb-print-back { display: none !important; }
+    /* 打印对话框应用 print 媒体时再次锁定视图，切换打印机不会还原成原页面 */
+    body.printing-wb > *:not(#wb-print) { display: none !important; }
+    body.printing-wb #wb-print { display: block !important; }
+    #toast { display: none !important; }
   }
   .modal-actions { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .modal-actions button { border: 1px solid var(--line); background: #fdf9fa; border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 13px; }
