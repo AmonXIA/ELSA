@@ -12,14 +12,14 @@
 <meta name="apple-mobile-web-app-title" content="Elsa数学小练">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="./elsa-logo.svg">
-<link rel="stylesheet" href="./css/app.css?v=65">
-<link rel="stylesheet" href="./css/shadowing.css?v=65">
-<link rel="stylesheet" href="./css/ui-refresh.css?v=65">
-<link rel="stylesheet" href="./css/ui-handdrawn.css?v=65">
-<link rel="stylesheet" href="./css/tutor.css?v=65">
-<link rel="stylesheet" href="./css/parent-board.css?v=65">
-<link rel="stylesheet" href="./css/crayon-all.css?v=65">
-<link rel="stylesheet" href="./css/exam-tracker.css?v=65">
+<link rel="stylesheet" href="./css/app.css?v=66">
+<link rel="stylesheet" href="./css/shadowing.css?v=66">
+<link rel="stylesheet" href="./css/ui-refresh.css?v=66">
+<link rel="stylesheet" href="./css/ui-handdrawn.css?v=66">
+<link rel="stylesheet" href="./css/tutor.css?v=66">
+<link rel="stylesheet" href="./css/parent-board.css?v=66">
+<link rel="stylesheet" href="./css/crayon-all.css?v=66">
+<link rel="stylesheet" href="./css/exam-tracker.css?v=66">
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
@@ -31,10 +31,10 @@
   <button class="fs-btn ai-btn" id="ai-quick-btn" onclick="toggleSettingsMenu()" title="设置" aria-label="设置">&#9881;</button>
 </div>
 <div class="settings-panel" id="settings-panel">
-  <div class="sp-head">⚙️ 设置</div>
+  <div class="sp-head">设置</div>
   <div class="sp-version">当前版本 <b id="sp-build"></b></div>
-  <button type="button" class="sp-item" onclick="closeSettingsMenu();ParentBoard.open()"><b>👨‍👩‍👧 家长看板</b><small>专注天数 · 秘密花园 · 今日目标 · 打卡记录</small></button>
-  <button type="button" class="sp-item" onclick="closeSettingsMenu();openAiSettings()"><b>🤖 AI 批改设置</b><small>接口、模型与草稿批改</small></button>
+  <button type="button" class="sp-item" onclick="closeSettingsMenu();ParentBoard.open()"><b>家长看板</b><small>专注天数 · 秘密花园 · 今日目标 · 打卡记录</small></button>
+  <button type="button" class="sp-item" onclick="closeSettingsMenu();openAiSettings()"><b>AI 批改设置</b><small>接口、模型与草稿批改</small></button>
   <button type="button" class="sp-item" onclick="forceReload()"><b>⟳ 刷新到最新版本</b><small>清理缓存并重新加载</small></button>
 </div>
 <div class="gg-panel" id="gg-panel"></div>
@@ -42,7 +42,7 @@
 
 <header class="hero">
   <div class="brand">
-    <span>✨ <span id="brand-text">Elsa 的每日数学小练</span></span>
+    <span><span id="brand-text">Elsa 的每日数学小练</span></span>
     <span class="p-switch">
       <button type="button" data-p="elsa" onclick="switchProfile('elsa')"><img class="p-ico" alt="Elsa" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNiAzNiI+PHBhdGggZmlsbD0iI0ZGQUMzMyIgZD0iTTE4IDRjNiAwIDE2IDMgMTYgMTZzMCAxNi0zIDE2LTctMy0xMy0zLTkuOTE1IDMtMTMgM2MtMy4zNDMgMC0zLTEyLTMtMTZDMiA3IDEyIDQgMTggNHoiLz48cGF0aCBmaWxsPSIjRkZEQzVEIiBkPSJNNiAxOS41NjJjMC04LjUyNiA1LjM3My0xNS40MzggMTItMTUuNDM4czEyIDYuOTEyIDEyIDE1LjQzOFMyNC42MjcgMzUgMTggMzUgNiAyOC4wODggNiAxOS41NjJ6Ii8+PHBhdGggZmlsbD0iI0RGMUYzMiIgZD0iTTE4IDMxYy0yLjM0NyAwLTMuNTc1LTEuMTYtMy43MDctMS4yOTMtLjM5MS0uMzkxLS4zOTEtMS4wMjMgMC0xLjQxNC4zODctLjM4OCAxLjAxMy0uMzkgMS40MDQtLjAxLjA1MS4wNDcuODA2LjcxNyAyLjMwMy43MTcgMS41MTkgMCAyLjI3My0uNjkgMi4zMDUtLjcxOS4zOTktLjM3NCAxLjAyNy0uMzYzIDEuNDA4LjAyOS4zNzkuMzkzLjM4IDEuMDExLS4wMDYgMS4zOTdDMjEuNTc1IDI5Ljg0IDIwLjM0NyAzMSAxOCAzMXoiLz48cGF0aCBmaWxsPSIjQzE2OTRGIiBkPSJNMTkgMjZoLTJjLS41NTIgMC0xLS40NDctMS0xcy40NDgtMSAxLTFoMmMuNTUzIDAgMSAuNDQ3IDEgMXMtLjQ0NyAxLTEgMXoiLz48cGF0aCBmaWxsPSIjRkZBQzMzIiBkPSJNMy4wNjQgMjVjLS4wMy0uMzI1LS4wNjQtLjY0Ny0uMDY0LTEgMC01IDMgLjU2MiAzLTMgMC0zLjU2MyAyLTQgNC02bDMtM3M1IDMgOSAzIDggMiA4IDYgMy0yIDMgM2MwIC4zNTUtLjAzMy42NzMtLjA1OCAxaDEuMDQ5QzM0IDIzLjUyMyAzNCAyMS44NjggMzQgMjAgMzQgNyAyNCAyIDE4IDJTMiA3IDIgMjBjMCAxLjE1OC0uMDI4IDIuOTg2LjAxMiA1aDEuMDUyeiIvPjxwYXRoIGZpbGw9IiNBN0E5QUMiIGQ9Ik04IDZoMjBWNWwtMy0xLTItMy0zIDEtMi0yLTIgMi0zLTEtMiAzLTMgMXoiLz48ZWxsaXBzZSBmaWxsPSIjRjFGMkYyIiBjeD0iMTgiIGN5PSIzLjUiIHJ4PSIxIiByeT0iMS41Ii8+PGNpcmNsZSBmaWxsPSIjRjFGMkYyIiBjeD0iMTQiIGN5PSI0IiByPSIxIi8+PGNpcmNsZSBmaWxsPSIjRjFGMkYyIiBjeD0iMjIiIGN5PSI0IiByPSIxIi8+PHBhdGggZmlsbD0iIzY2MjExMyIgZD0iTTEzIDIzYy0uNTUyIDAtMS0uNDQ3LTEtMXYtMmMwLS41NTMuNDQ4LTEgMS0xczEgLjQ0NyAxIDF2MmMwIC41NTMtLjQ0OCAxLTEgMXptMTAgMGMtLjU1MyAwLTEtLjQ0Ny0xLTF2LTJjMC0uNTUzLjQ0Ny0xIDEtMXMxIC40NDcgMSAxdjJjMCAuNTUzLS40NDcgMS0xIDF6Ii8+PC9zdmc+"> Elsa</button>
       <button type="button" data-p="shawn" onclick="switchProfile('shawn')"><img class="p-ico" alt="Shawn" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNiAzNiI+PHBhdGggZmlsbD0iI0ZGQUMzMyIgZD0iTTExLjk4MyAzLjU2MmM0LjU0My0uMjYyIDcuODI0IDEuNTk3IDguMDg5IDYuODI2LjIxNSA0LjE5LTUuMTg0IDYuNzktOC4wNDYgNi44NzktMi40NjIuMDc3LTEuMzUzLTEuODUyLjYxLTIuMzM0IDEuNTc2LS4zODcgNC4xMjQtMi40MTMgMy42MDItNC40NC0uNTk3LTIuMzItNC4zMTUtMi42ODQtNi4zNTEuMjkyLS43OTggMS4xNjctMy41NTQuODczLTQuMDk2LS40MzQtLjk1OC0yLjMwOSAxLjIxMS02LjUwMiA2LjE5Mi02Ljc4OXoiLz48cGF0aCBmaWxsPSIjRTFFOEVEIiBkPSJNMzUuNzUgMjEuMzg0YzAtNy43ODMtNC40OTUtMTEuNDA3LTE0LjUxOS0xMS40MDctMS4wODcgMC0yLjA4My4wNTEtMy4wMTguMTM3LTEuMzYtMi40MjMtNC44NDUtMi44MjgtOC4yMTMtMi44MjgtNC4zMDQgMC0xMCA2LjE0NS0xMCAxMC44MzkgMCA0LjYwOCAzLjYwNiA0Ljg2NiA3LjgxMSA0Ljg3NC4yMzMgMy4yNDUgMS4yMjYgNS42NDcgMy4yNDkgNy4yNkMxMS4zMzcgMzEuNDA5IDEyLjU5NCAzNiAxNSAzNmMxLjM1MyAwIDIuMDk5LTEuNjk1IDIuNTEtMy40MTcgMS4xMjguMTM2IDIuMzU5LjIwOSAzLjcyMi4yMDkgMS43MzMgMCAzLjI4OC0uMTE2IDQuNjk1LS4zMzVDMjYuMDE3IDM0LjExNCAyNi40NTggMzYgMjggMzZjMi4zMTcgMCA0LjI3My00Ljk1NiA0LjgzNC02LjUyMSAxLjk2OS0xLjg3IDIuOTE2LTQuNTQ1IDIuOTE2LTguMDk1eiIvPjxjaXJjbGUgZmlsbD0iIzI5MkYzMyIgY3g9IjQuNSIgY3k9IjE1Ljc4NiIgcj0iMS41Ii8+PHBhdGggZmlsbD0iI0ZGQ0M0RCIgZD0iTTE3LjU2MiA0LjMzOWM0LjMxMiAxLjQ1NSA1Ljc0IDQuMTQ4IDQuMDM0IDkuMDk5LTEuMzY3IDMuOTY3LTcuMzQ1IDQuMzYxLTEwLjAzNCAzLjM3NUM5LjI1IDE1Ljk2NCAxMSAxNC41ODkgMTMgMTQuODc1YzEuNjA2LjIzIDQuNzI3LS42OTggNS0yLjc3M0MxOC4zMTIgOS43MjcgMTUgOCAxMiAxMGMtMS4xNzcuNzg1LTUuNzc0LjQzLTUuNS0uOTU4LjYzOC0zLjIyNiA2LjMzNS02LjI5OCAxMS4wNjItNC43MDN6Ii8+PC9zdmc+"> Shawn</button>
@@ -114,7 +114,7 @@
 
   <!-- 计算 -->
   <div class="page" id="page-calc" style="display:none">
-    <h2 class="page-title">➗ 计算小练</h2>
+    <h2 class="page-title">计算小练</h2>
     <div class="controls">
       <button class="primary" onclick="gradeAll()">✔ 一键批改</button>
       <button onclick="resetCalc()">🔄 重新作答</button>
@@ -124,7 +124,7 @@
       <button onclick="openWrongBook()">📓 错题本 <span class="wb-badge">0</span></button>
       <span class="score" id="score">— / 30</span>
     </div>
-    <p class="hint">✍️ 在 iPad 上用 Apple Pencil 在答案框里直接写，系统会自动转成数字（需在 iPad 设置中开启“随手写”）。</p>
+    <p class="hint">在 iPad 上用 Apple Pencil 在答案框里直接写，系统会自动转成数字（需在 iPad 设置中开启“随手写”）。</p>
     <div id="calc-modules"></div>
   </div>
 
@@ -196,18 +196,18 @@
 <script src="js/data-listen-timing.js"></script>
 <script src="js/data-listen-sentzh.js"></script>
 <script src="js/data.js"></script>
-<script src="js/app.js?v=65"></script>
-<script src="js/modules/shadowing.js?v=65"></script>
-<script src="js/modules/ui-refresh.js?v=65"></script>
-<script src="js/modules/tutor.js?v=65"></script>
-<script src="js/modules/parent-board.js?v=65"></script>
-<script src="js/modules/ui-motion.js?v=65"></script>
-<script src="js/modules/exam-tracker.js?v=65"></script>
+<script src="js/app.js?v=66"></script>
+<script src="js/modules/shadowing.js?v=66"></script>
+<script src="js/modules/ui-refresh.js?v=66"></script>
+<script src="js/modules/tutor.js?v=66"></script>
+<script src="js/modules/parent-board.js?v=66"></script>
+<script src="js/modules/ui-motion.js?v=66"></script>
+<script src="js/modules/exam-tracker.js?v=66"></script>
 <script>
 /* 版本自检：发现构建版本变化时清掉旧 Service Worker 缓存并强制刷新一次，
    避免浏览器一直命中旧缓存而看到老界面（离线能力不受影响，新 SW 会自动重装） */
 (function () {
-  var ELSA_BUILD = 'v65';
+  var ELSA_BUILD = 'v66';
   try {
     var prev = localStorage.getItem('elsa_build_tag');
     if (prev && prev !== ELSA_BUILD && !sessionStorage.getItem('elsa_reloaded')) {
@@ -230,7 +230,7 @@
 })();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js?v=65').catch(function () {});
+    navigator.serviceWorker.register('./sw.js?v=66').catch(function () {});
   });
 }
 </script>

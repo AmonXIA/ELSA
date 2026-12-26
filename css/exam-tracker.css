@@ -12,9 +12,11 @@
   color: #51412c; font-family: inherit;
 }
 .et-head { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 2px dashed #ecd9b4; }
+/* 头部用与向日葵中心同一张蜡笔彩绘卡通形象，替换不统一的彩色小图标 */
 .et-face {
-  width: 50px; height: 50px; flex: 0 0 50px; display: grid; place-items: center;
-  font-size: 27px; background: #fff0cd; border: 2px solid #eed49b; border-radius: 16px;
+  width: 50px; height: 50px; flex: 0 0 50px; display: block;
+  object-fit: contain; overflow: hidden;
+  background: #fff0cd; border: 2px solid #eed49b; border-radius: 16px;
 }
 .et-head h2 { margin: 0; font-size: 21px; font-weight: 900; color: #3d3124; }
 .et-head p { margin: 3px 0 0; font-size: 12px; font-weight: 700; color: #8a7659; }

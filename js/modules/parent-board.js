@@ -124,10 +124,10 @@
           '</ul></div>' +
       '</div>' +
       '<div class="pb-actions">' +
-        '<button type="button" class="pb-btn" id="pb-wb">📓 查看错题本</button>' +
-        '<button type="button" class="pb-btn ghost" id="pb-excel">⬇ 下载口算练习纸 Excel</button>' +
-        '<button type="button" class="pb-btn ghost" id="pb-export">⬇ 导出打卡记录 CSV</button>' +
-        '<button type="button" class="pb-btn" id="pb-exam">📊 考试成绩 / 试卷分析</button>' +
+        '<button type="button" class="pb-btn" id="pb-wb">查看错题本</button>' +
+        '<button type="button" class="pb-btn ghost" id="pb-excel">下载口算练习纸 Excel</button>' +
+        '<button type="button" class="pb-btn ghost" id="pb-export">导出打卡记录 CSV</button>' +
+        '<button type="button" class="pb-btn" id="pb-exam">考试成绩 / 试卷分析</button>' +
         '<button type="button" class="pb-btn danger" id="pb-reset">重置星星与打卡数据</button>' +
       '</div>';
     document.getElementById('pb-wb').addEventListener('click', function () {

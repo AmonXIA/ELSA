@@ -180,10 +180,10 @@
 
   /* ===== 向日葵放射菜单（Elsa / Shawn 共用，应用到所有档案与所有入口） ===== */
   var PAL_ELSA = { p0:'#ffe487', p1:'#ffd35c', p2:'#f4bb44', q0:'#ffe897', q1:'#f8c655',
-    c0:'#b9824c', c1:'#9a6537', c2:'#82512b', line:'#e6b043', hatch:'#e8ae35', dot:'#6f4623' };
+    c0:'#fff3c9', c1:'#ffe29a', c2:'#eec26a', line:'#e6b043', hatch:'#e8ae35', dot:'#a97b3e' };
   var PAL_SHAWN = { p0:'#eff7ff', p1:'#bcdcf7', p2:'#8fc2ec', q0:'#f3f9ff', q1:'#a9d0f0',
-    c0:'#7fa5c8', c1:'#5b83ab', c2:'#42668a', line:'#7fb0dd', hatch:'#8ab9e4', dot:'#3f6289' };
-  function makeFlower(petals, coreText, pal) {
+    c0:'#fff3d8', c1:'#ffe4ae', c2:'#eec681', line:'#7fb0dd', hatch:'#d9b877', dot:'#a97b3e' };
+  function makeFlower(petals, coreImg, pal) {
     var PETAL_D = 'M300 300 C 232 252, 226 96, 300 34 C 374 96, 368 252, 300 300 Z';
     var step = 360 / petals.length;
     var svgPetals = '';
@@ -222,10 +222,12 @@
           '</pattern>' +
         '</defs>' +
         '<g class="hd-petals">' + svgPetals + '</g>' +
-        '<circle cx="300" cy="300" r="106" fill="url(#hdCore)" stroke="' + pal.c2 + '" stroke-width="3"/>' +
-        '<circle cx="300" cy="300" r="102" fill="url(#hdDots)" opacity=".75"/>' +
+        '<circle cx="300" cy="300" r="108" fill="url(#hdCore)" stroke="' + pal.line + '" stroke-width="3"/>' +
+        '<circle cx="300" cy="300" r="104" fill="url(#hdHatch)" opacity=".45"/>' +
+        '<circle cx="300" cy="300" r="104" fill="url(#hdDots)" opacity=".35"/>' +
+        '<circle cx="300" cy="300" r="104" fill="none" stroke="' + pal.c2 + '" stroke-width="2" stroke-dasharray="7 8" opacity=".8"/>' +
       '</svg>' +
-      '<div class="hd-flower-core">' + esc(coreText) + '</div>' + labels;
+      '<img class="hd-flower-core" src="' + coreImg + '" alt="">' + labels;
     return el;
   }
   /* 花瓣 = 主菜单；外圈小蜡笔 = 其余全部模块与常用功能，两个档案都覆盖 */
@@ -254,19 +256,20 @@
     { t: '生物背诵', a: modAct('sx-sw') },
     { t: '英语词组', a: modAct('sx-oral') },
     { t: '语文', a: modAct('sx-chin') },
-    { t: '📅 打卡记录', a: 'uxOpenCheckins()' },
+    { t: '打卡记录', a: 'uxOpenCheckins()' },
     { t: '错题本', a: 'openWrongBook()' },
-    { t: '📊 成绩 / 试卷', a: "ExamTracker.open('submit')" },
+    { t: '成绩 / 试卷', a: "ExamTracker.open('submit')" },
     { t: '小狐狸答疑', a: 'Tutor.open()' }
   ] : [
     { t: '口算练习', a: "showPage('paper')" },
     { t: '全部绘本', a: "showPage('listen')" },
-    { t: '📅 打卡记录', a: 'uxOpenCheckins()' },
+    { t: '打卡记录', a: 'uxOpenCheckins()' },
     { t: '错题本', a: 'openWrongBook()' },
-    { t: '📊 成绩 / 试卷', a: "ExamTracker.open('submit')" },
+    { t: '成绩 / 试卷', a: "ExamTracker.open('submit')" },
     { t: '小狐狸答疑', a: 'Tutor.open()' }
   ];
-  var flower = makeFlower(flowerPetals, isShawn ? 'SHAWN' : 'ELSA', isShawn ? PAL_SHAWN : PAL_ELSA);
+  var coreImg = isShawn ? './assets/shawn-core.png?v=66' : './assets/elsa-core.png?v=66';
+  var flower = makeFlower(flowerPetals, coreImg, isShawn ? PAL_SHAWN : PAL_ELSA);
   var seedBar = document.createElement('div');
   seedBar.className = 'hd-flower-seeds';
   seedBar.innerHTML = flowerSeeds.map(function (p) {
@@ -279,7 +282,7 @@
   var trail = document.createElement('div');
   trail.id = 'hd-trail';
   trail.className = 'hd-trail';
-  var heroImg = isShawn ? './assets/shawn-bear.png?v=65' : './assets/elsa-bunny.png?v=65';
+  var heroImg = coreImg;
   var t = trailSvg();
   if (isShawn) {
     t += '<img class="hd-mascot hd-bear" id="hd-mascot" style="left:59%;top:12%" src="' + heroImg + '" alt="Shawn 小熊">';
@@ -404,7 +407,7 @@
       '</div>' +
       '<div class="ux-side">' +
         '<div class="ux-card ux-cream">' +
-          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=65" alt="小狐狸老师"></span>' +
+          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=66" alt="小狐狸老师"></span>' +
           '<div><div class="ux-side-title">小狐狸老师 · 解题思路卡</div><div class="ux-side-sub">流式语音讲题 · 可随时追问</div></div></div>' +
           '<ol class="ux-steps"><li>含 x 的项移到左边，记得变号</li><li>常数项移到右边，合并同类项</li><li>系数化 1，代回检验</li></ol>' +
           '<div class="ux-tipbox">先自己想 30 秒～ 答错自动由小狐狸流式语音讲解，还能一题一题追问。</div>' +
@@ -444,7 +447,7 @@
         '</div>' +
       '</div>' +
       '<div class="ux-side"><div class="ux-card">' +
-        '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/elsa-bunny.png?v=65" alt="花园小兔伙伴"></span>' +
+        '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="' + coreImg + '" alt="彩铅小伙伴"></span>' +
         '<div><div class="ux-side-title">伴读小任务</div><div class="ux-side-sub">花园小兔陪你读</div></div></div>' +
         '<div class="ux-tipbox" style="margin-top:10px">' +
           (book.words && book.words.length ? '<b>生词：</b>' + esc(book.words.slice(0, 3).map(function (w) { return w[0]; }).join(' · ')) + '<br><br>' : '') +
@@ -483,7 +486,7 @@
     var bar = document.createElement('div');
     bar.className = 'ux-backbar';
     bar.innerHTML = '<button type="button" onclick="showPage(\'dashboard\')">← 回到闯关地图</button>' +
-      '<button type="button" class="hd-mini-flower" onclick="uxGoFlower()">☀ 太阳花菜单</button>' +
+      '<button type="button" class="hd-mini-flower" onclick="uxGoFlower()">太阳花菜单</button>' +
       '<span>' + (isShawn ? 'Shawn · 45 分钟专注刷题' : 'Elsa · 英文绘本跟读专区') + '</span>';
     pg.insertBefore(bar, pg.firstChild);
   });

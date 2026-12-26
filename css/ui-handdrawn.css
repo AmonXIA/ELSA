@@ -129,14 +129,18 @@ body.ux-shawn .hd-cam { background: #e9f2fc; border-color: #aecdee; }
 }
 .hd-petal-label:hover { transform: translate(-50%, -50%) scale(1.16) rotate(-3deg); color: #a55f1d; }
 .hd-petal-label:active { transform: translate(-50%, -50%) scale(.96); }
+/* 花盘中心 = 蜡笔彩绘卡通形象贴纸（不再放名字文字） */
 .hd-flower-core {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  font-size: 15px; font-weight: 900; color: #fff4dd; letter-spacing: 2px;
-  text-shadow: 0 2px 3px rgba(80,45,15,.55); pointer-events: none; z-index: 2;
+  width: 38%; height: 38%; object-fit: contain; object-position: center bottom;
+  pointer-events: none; z-index: 3;
+  filter: drop-shadow(0 5px 5px rgba(150,110,60,.22));
+  animation: hdCoreFloat 5s ease-in-out infinite;
 }
+@keyframes hdCoreFloat { 0%,100% { transform: translate(-50%, -50%) rotate(-1.5deg); } 50% { transform: translate(-50%, -53%) rotate(1.5deg); } }
 body.ux-shawn .hd-petal-label { color: #2f5378; text-shadow: 0 1px 0 rgba(255,255,255,.75); }
 body.ux-shawn .hd-petal-label:hover { color: #2c6ba3; }
-body.ux-shawn .hd-flower-core { letter-spacing: 1px; }
+body.ux-shawn .hd-flower-core { width: 39%; height: 39%; }
 
 /* 花盘外圈「种子」：其余全部模块与常用功能也走向日葵菜单 */
 .hd-flower-seeds {
@@ -167,8 +171,8 @@ body.ux-shawn .hd-seed { border-color: #b6d5ef; background: #f3faff; color: #3f6
   pointer-events: none; /* 不挡按钮；位置由打卡进度驱动 */
 }
 .hd-mascot { width: 150px; filter: drop-shadow(0 8px 8px rgba(150,110,60,.22)); }
-/* 小熊统一到参考图的棕色彩铅质感（保留原蓝色形象文件，仅首页主视觉调色） */
-.hd-mascot.hd-bear { filter: sepia(1) saturate(1.45) hue-rotate(-12deg) brightness(.96) contrast(1.04) drop-shadow(0 8px 8px rgba(150,110,60,.22)); }
+/* 形象已换成参考图的棕色彩铅贴图，仅保留柔和投影 */
+.hd-mascot.hd-bear { filter: drop-shadow(0 8px 8px rgba(150,110,60,.22)); }
 .hd-bubble {
   position: absolute; z-index: 4; transform: translate(-50%, -50%) rotate(-4deg);
   background: #fff0bd; border: 2.5px solid #e9c469; color: #4b3b25;
