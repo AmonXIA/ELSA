@@ -1512,8 +1512,14 @@
       e.stopPropagation();
       if (e.cancelable) e.preventDefault();
     }
+    // Apple Pencil 悬空（hover）时也会派发 pen 事件，但笔尖没有接触屏幕：pressure 为 0 且 buttons 为 0。
+    // 只有笔尖真正接触（pressure > 0 或 buttons !== 0）才落墨；鼠标、手指不受影响。
+    function penHovering(e) {
+      return e.pointerType === 'pen' && !(e.pressure > 0) && !e.buttons;
+    }
     cv.addEventListener('pointerdown', function (e) {
       if (e.pointerType === 'touch') return;   // æ‰‹æŒ‡ä¸ç”»ï¼Œåªè®¤ Apple Pencil
+      if (penHovering(e)) return;   // 悬空的 Apple Pencil 不落墨
       isolate(e); ensure();
       if (!ctx) return;
       cv._drawing = true;
@@ -1527,6 +1533,10 @@
     });
     cv.addEventListener('pointermove', function (e) {
       if (e.pointerType === 'touch') return;
+      if (penHovering(e)) {   // 笔离开屏幕变成悬空：结束这一笔，悬空移动不画
+        drawing = false; cv._drawing = false;
+        return;
+      }
       if (!drawing) return;
       isolate(e); ensure();
       if (!ctx) return;
