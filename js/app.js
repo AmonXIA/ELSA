@@ -624,7 +624,7 @@
         try {
           const msg = data.choices[0].message || {};
           t = msg.content || '';
-          if (!t && msg.reasoning_content) t = String(msg.reasoning_content).replace(/[ã€‚ï¼ï¼Ÿ!?]\s*$/, '').slice(-220);
+          if (!t && msg.reasoning_content) t = String(msg.reasoning_content).replace(/[。！？!?]\s*$/, '').slice(-220);
         } catch (e) {}
         if (!t) throw new Error('返回内容无法解析：' + raw.slice(0, 200));
         return String(t).trim();
@@ -854,12 +854,12 @@
     }
     return '<span class="exp ai-ok">✅ 你的每一步都验算通过了，步骤没有问题。</span>';
   }
-  // è‹±æ–‡/ä¸­æ–‡ç­”æ¡ˆæ”¯æŒâ€œä¸€å¯¹å¤šâ€ï¼šç”¨ / ; ã€ æˆ– or åˆ†éš”çš„ä»»ä¸€å†™æ³•éƒ½ç®—å¯¹ï¼ˆè¦†ç›–ä¸Šé¢çš„åŒåå‡½æ•°ï¼‰
+  // 英文/中文答案支持“一对多”：用 / ; 、 或 or 分隔的任一写法都算对（覆盖上面的同名函数）
   function gradeText(input, ans) {
     const norm = function (x) { return String(x).toLowerCase().replace(/[\s'-.,!?;:]/g, ''); };
     const b = norm(input).replace(/[\u3000-\u303f\uff00-\uffef]/g, '');
     if (!b) return false;
-    const variants = String(ans).split(/[\/;ã€]|\bor\b/i).map(function (x) { return norm(x).replace(/[\u3000-\u303f\uff00-\uffef]/g, ''); }).filter(function (x) { return x !== ''; });
+    const variants = String(ans).split(/[\/;、]|\bor\b/i).map(function (x) { return norm(x).replace(/[\u3000-\u303f\uff00-\uffef]/g, ''); }).filter(function (x) { return x !== ''; });
     if (!variants.length) return false;
     if (variants.length === 1) return variants[0] === b;
     return variants.some(function (v) { return v === b; });
@@ -1512,14 +1512,13 @@
       e.stopPropagation();
       if (e.cancelable) e.preventDefault();
     }
-    // Apple Pencil 悬空（hover）时也会派发 pen 事件，但笔尖没有接触屏幕：pressure 为 0 且 buttons 为 0。
-    // 只有笔尖真正接触（pressure > 0 或 buttons !== 0）才落墨；鼠标、手指不受影响。
     function penHovering(e) {
+      // Apple Pencil 悬空时 pointerType 为 pen，但没有接触：压力为 0 且没有按键
       return e.pointerType === 'pen' && !(e.pressure > 0) && !e.buttons;
     }
     cv.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'touch') return;   // æ‰‹æŒ‡ä¸ç”»ï¼Œåªè®¤ Apple Pencil
-      if (penHovering(e)) return;   // 悬空的 Apple Pencil 不落墨
+      if (e.pointerType === 'touch') return;   // 手指不画，只认 Apple Pencil
+      if (penHovering(e)) return;
       isolate(e); ensure();
       if (!ctx) return;
       cv._drawing = true;
@@ -1533,11 +1532,8 @@
     });
     cv.addEventListener('pointermove', function (e) {
       if (e.pointerType === 'touch') return;
-      if (penHovering(e)) {   // 笔离开屏幕变成悬空：结束这一笔，悬空移动不画
-        drawing = false; cv._drawing = false;
-        return;
-      }
       if (!drawing) return;
+      if (penHovering(e)) { drawing = false; cv._drawing = false; return; }
       isolate(e); ensure();
       if (!ctx) return;
       const p = pos(e);
@@ -2425,6 +2421,16 @@
     h += '</div>';
     return h;
   }
+  function listenQuestionPairs(a) {
+    var qs = [];
+    (a.q || []).forEach(function (q) {
+      String(q).split(/\s+(?=\d+\s*[.、．])/).forEach(function (part) {
+        var t = part.replace(/^\s*[0-9Il]+\s*[.、．]\s*/, '').trim();
+        if (t) qs.push(t);
+      });
+    });
+    return qs.map(function (q, i) { return { q: q, zh: (a.qZh && a.qZh[i]) || '' }; });
+  }
   function openListenArticle(n) {
     const a = LISTEN_ARTICLES.filter(function (x) { return x.n === n; })[0];
     if (!a) return;
@@ -2457,8 +2463,8 @@
       return '<b>' + escapeHtml(w[0]) + '</b>' + (w[1] ? ' ' + escapeHtml(w[1]) : '');
     }).join('　·　') : '（本篇未识别到生词）') + '</div></div>';
     if (a.q.length) {
-      h += '<div class="listen-sec"><h3>❓ 问题</h3><div class="ls-row">' + a.q.map(function (q, i) {
-        return (i + 1) + '. ' + escapeHtml(String(q).replace(/^\s*[0-9Il]+\s*[.、．]\s*/, '')) + (a.qZh[i] ? '　<span style="color:#8aa0b5">' + escapeHtml(a.qZh[i]) + '</span>' : '');
+      h += '<div class="listen-sec"><h3>❓ 问题</h3><div class="ls-row">' + listenQuestionPairs(a).map(function (pair, i) {
+        return (i + 1) + '. ' + escapeHtml(pair.q) + (pair.zh ? '　<span style="color:#8aa0b5">' + escapeHtml(pair.zh) + '</span>' : '');
       }).join('<br>') + '</div></div>';
     }
     h += '<div class="listen-sec"><h3>📖 参考译文</h3><div class="listen-zh">' + escapeHtml(a.zh) + '</div></div>';
@@ -3503,10 +3509,10 @@
     const cr = calLog(gid, correct, total);
     engBoardRender();
     if (cr.prevLast !== null && cr.score > cr.prevLast) {
-      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, 'æœ¬ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†');
-      toast('ðŸ‘ è¿™ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†ï¼Œå¥–åŠ± +5â­');
+      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, '本组比上次提高 ' + (cr.score - cr.prevLast) + ' 分');
+      toast('👏 这组比上次提高 ' + (cr.score - cr.prevLast) + ' 分，奖励 +5⭐');
     } else {
-      toast('æœ¬ç»„å¾—åˆ† ' + cr.score + ' åˆ†ï¼Œå·²è®°å½•');
+      toast('本组得分 ' + cr.score + ' 分，已记录');
     }
     const ab = accBonus(total > 0 ? correct / total : 0);
     completeModule('sx-eng', '英语语法', ab, '正确率+' + ab);
@@ -4233,7 +4239,6 @@ function reciteBodyHTML(cfg) {
     initScratchCanvases();
     updateAddedMarks();
     updateWrongBadge();
-  syncBoot();
   }
   const shawnKeys = {};
   function shawnSectionInner(t, ti, prefix) {
@@ -4447,10 +4452,10 @@ function reciteBodyHTML(cfg) {
     const cr = calLog(gid, correct, total);
     calRenderPodium(gid);
     if (cr.prevLast !== null && cr.score > cr.prevLast) {
-      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, 'æœ¬ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†');
-      toast('ðŸ‘ è¿™ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†ï¼Œå¥–åŠ± +5â­');
+      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, '本组比上次提高 ' + (cr.score - cr.prevLast) + ' 分');
+      toast('👏 这组比上次提高 ' + (cr.score - cr.prevLast) + ' 分，奖励 +5⭐');
     } else {
-      toast('æœ¬ç»„å¾—åˆ† ' + cr.score + ' åˆ†ï¼Œå·²è®°å½•');
+      toast('本组得分 ' + cr.score + ' 分，已记录');
     }
     const ab = accBonus(total > 0 ? correct / total : 0);
     completeModule(curGeneric.cfg.id, curGeneric.cfg.name, ab, '正确率+' + ab);
@@ -4510,17 +4515,17 @@ function reciteBodyHTML(cfg) {
     completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 0, '');
   }
 
-  // è‹±æ–‡/ä¸­æ–‡ç­”æ¡ˆâ€œä¸€å¯¹å¤šâ€ï¼šç”¨ / ; ã€æˆ– or åˆ†éš”çš„ä»»æ„ä¸€ç§å†™æ³•éƒ½ç®—å¯¹ï¼ˆæ”¾åœ¨æœ«å°¾ä»¥ç¡®ä¿è¦†ç›–å‰é¢çš„å®šä¹‰ï¼‰
+  // 英文/中文答案“一对多”：用 / ; 、或 or 分隔的任意一种写法都算对（放在末尾以确保覆盖前面的定义）
   gradeText = function (input, ans) {
     const norm = function (x) {
       return String(x).toLowerCase()
         .replace(/[\u3000-\u303f\uff00-\uffef]/g, '')
-        .replace(/[\s'â€™\-.,!?;:]/g, '');
+        .replace(/[\s'’\-.,!?;:]/g, '');
     };
     const b = norm(input);
     if (!b) return false;
     if (norm(ans) === b) return true;   // 整句完全一致也算对（含用 / 或 or 列出的完整说法）
-    const variants = String(ans).split(/[\/;ã€]|\bor\b/i).map(norm).filter(function (x) { return x !== ''; });
+    const variants = String(ans).split(/[\/;、]|\bor\b/i).map(norm).filter(function (x) { return x !== ''; });
     if (!variants.length) return false;
     if (variants.length === 1) return variants[0] === b;
     return variants.some(function (v) { return v === b; });
@@ -4633,7 +4638,7 @@ function reciteBodyHTML(cfg) {
     if (!sbReady()) return Promise.resolve(false);
     const c = sbCfg();
     const ts = Date.now();
-    const last = +(localStorage.getItem(SB_TS_KEY) || 0);
+    const last = sbGetTs();
     if (!force && !sbDirty && ts - last < 30000) return Promise.resolve(false);
     const body = JSON.stringify({ profile: PROFILE_ID, data: syncCollect(), ts: ts });
     return fetch(sbBase(c.url) + '/rest/v1/' + sbTable() + '?on_conflict=profile', {
@@ -4646,7 +4651,7 @@ function reciteBodyHTML(cfg) {
       },
       body: body
     }).then(function (r) {
-      if (r.ok) { try { localStorage.setItem(SB_TS_KEY, String(ts)); } catch (e) {} sbDirty = false; return true; }
+      if (r.ok) { sbSetTs(ts); sbDirty = false; return true; }
       return r.text().then(function (t) { throw new Error('HTTP ' + r.status + '：' + String(t).slice(0, 120)); });
     });
   }
@@ -4661,7 +4666,7 @@ function reciteBodyHTML(cfg) {
         const row = rows[0];
         const remote = row.data || {};
         const remoteTs = +(row.ts || 0);
-        const localTs = +(localStorage.getItem(SB_TS_KEY) || 0);
+        const localTs = sbGetTs();
         if (remoteTs && remoteTs <= localTs) return false;
         let changed = false;
         Object.keys(remote).forEach(function (base) {
@@ -4669,15 +4674,27 @@ function reciteBodyHTML(cfg) {
           const full = base + '::' + PROFILE_ID;
           if (localStorage.getItem(full) !== remote[base]) { localStorage.setItem(full, remote[base]); changed = true; }
         });
-        try { localStorage.setItem(SB_TS_KEY, String(remoteTs)); } catch (e) {}
+        sbSetTs(remoteTs);
         return changed;
       });
   }
   function syncNow() { return syncPush(true).catch(function (e) { toast('云同步失败：' + e.message); return false; }); }
+  // 同步时间戳按孩子分开保存；旧的共用时间戳只作为初始值读取，避免升级后误判
+  function sbTsKey() { return SB_TS_KEY + '::' + PROFILE_ID; }
+  function sbGetTs() {
+    var v = localStorage.getItem(sbTsKey());
+    if (v === null) v = localStorage.getItem(SB_TS_KEY);
+    return +(v || 0);
+  }
+  function sbSetTs(ts) { try { localStorage.setItem(sbTsKey(), String(ts)); } catch (e) {} }
+  var sbBooted = false;
   function syncBoot() {
     if (!sbReady()) return;
-    if (sessionStorage.getItem('sb_pulled') !== '1') {
-      sessionStorage.setItem('sb_pulled', '1');
+    if (sbBooted) return;
+    sbBooted = true;
+    var pulledKey = 'sb_pulled::' + PROFILE_ID;
+    if (sessionStorage.getItem(pulledKey) !== '1') {
+      sessionStorage.setItem(pulledKey, '1');
       syncPull().then(function (changed) {
         if (changed) location.reload();
         else syncPush(true).catch(function () {});
@@ -4691,7 +4708,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-18 v53 音色来源可选·在线音色方案不再被本机婷婷顶掉'
+  var BUILD_TAG = 'v54'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

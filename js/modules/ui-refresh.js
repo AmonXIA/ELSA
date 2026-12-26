@@ -20,14 +20,35 @@
   function childDisplayName() { try { return typeof childName === 'function' ? childName() : profile.name; } catch (e) { return profile.name; } }
   function todayBook() {
     try {
-      var ti = typeof listenTodayIndex === 'function' ? listenTodayIndex() : 1;
-      return (LISTEN_ARTICLES.filter(function (x) { return x.n === ti; })[0]) || LISTEN_ARTICLES[0];
+      // listenTodayIndex() 返回的是数组下标，不是文章编号
+      var ti = typeof listenTodayIndex === 'function' ? listenTodayIndex() : 0;
+      return LISTEN_ARTICLES[ti] || LISTEN_ARTICLES[0];
     } catch (e) { return LISTEN_ARTICLES[0]; }
   }
   function doneBooks() {
     try {
       return Object.keys(typeof listenDoneMap === 'function' ? listenDoneMap() : {}).length;
     } catch (e) { return 0; }
+  }
+  function bookSentences(a) {
+    try { return typeof listenSents === 'function' ? listenSents(a.en) : String(a.en).split(/(?<=[.!?])\s+/); }
+    catch (e) { return []; }
+  }
+  function bookSentenceCount(a) { return bookSentences(a).length; }
+  function bookDurationText(a) {
+    try {
+      var tm = (typeof LISTEN_TIMING !== 'undefined' && LISTEN_TIMING[String(a.n)]) || null;
+      if (!tm || !tm.length) return '';
+      var end = tm[tm.length - 1][1];
+      if (!isFinite(end) || end <= 0) return '';
+      return ' · 约 ' + Math.round(end) + ' 秒';
+    } catch (e) { return ''; }
+  }
+  function homeQuestionHTML(book) {
+    var pairs = [];
+    if (typeof listenQuestionPairs === 'function') pairs = listenQuestionPairs(book);
+    else pairs = (book.q || []).map(function (q, i) { return { q: q, zh: (book.qZh && book.qZh[i]) || '' }; });
+    return pairs.map(function (p) { return esc(p.q) + (p.zh ? '<br>' + esc(p.zh) : ''); }).join('<br>');
   }
   function sentPair(a, idx) {
     try {
@@ -160,7 +181,7 @@
             '<div style="flex:1;min-width:0">' +
               '<div class="ux-eyebrow">今日绘本 · #' + book.n + ' <span class="ux-badge">逐句中译</span></div>' +
               '<div class="ux-book-title">' + esc(book.title) + '</div>' +
-              '<div class="ux-book-meta">' + (pair.en ? pair.en.split(/\s+/).length : 10) + ' 句 · 约 48 秒 · ' +
+              '<div class="ux-book-meta">' + bookSentenceCount(book) + ' 句' + bookDurationText(book) + ' · ' +
                 '<span class="ux-voice">🎧 原版固定童声音频 · listen/audio/' + (book.n < 10 ? '0' + book.n : book.n) + '.mp3</span></div>' +
               '<div class="ux-rates">' +
                 '<button type="button" class="ux-rate' + (Math.abs(rateCur - 0.7) < .01 ? ' on' : '') + '" onclick="listenSetRate(0.7);uxRefreshRates(0.7)">慢 0.7</button>' +
@@ -186,7 +207,7 @@
           '<div><div class="ux-side-title">伴读小任务</div><div class="ux-side-sub">花园小兔陪你读</div></div></div>' +
           '<div class="ux-tipbox" style="margin-top:10px">' +
             (book.words && book.words.length ? '<b>生词：</b>' + esc(book.words.slice(0, 3).map(function (w) { return w[0]; }).join(' · ')) + '<br><br>' : '') +
-            (book.q && book.q.length ? '<b>问答：</b>' + esc(book.q[0]) + (book.qZh && book.qZh[0] ? '<br>' + esc(book.qZh[0]) : '') : '先听童声，再逐句跟读～') +
+            (book.q && book.q.length ? '<b>问答：</b>' + homeQuestionHTML(book) : '先听童声，再逐句跟读～') +
           '</div>' +
         '</div></div>';
     }
@@ -221,21 +242,47 @@
     island.className = 'ux-island';
     var heroImg = isShawn ? './assets/shawn-bear.png?v=44' : './assets/elsa-bunny.png?v=44';
     var heroWord = isShawn ? '45 分钟，冲！' : '今天读《' + book.title + '》';
+    function doneToday(id) { try { return typeof moduleDone === 'function' && moduleDone(id); } catch (e) { return false; } }
+    function listenDoneToday() {
+      try { return typeof listenDoneMap === 'function' && !!listenDoneMap()['a' + book.n]; } catch (e) { return false; }
+    }
+    function shadowDoneToday() {
+      try {
+        var m = JSON.parse(localStorage.getItem('shadow_done_v1::' + pid) || '{}') || {};
+        var sents = bookSentences(book);
+        return sents.length > 0 && sents.every(function (_, k) { return !!m['a' + book.n + ':' + k]; });
+      } catch (e) { return false; }
+    }
+    // 关卡状态按今天的真实完成情况显示；每一关都能点进去，所以不再显示「锁定」
     var lv = isShawn
       ? [
-          { x: 20, y: 72, ic: '➗', t: '数学计算', cls: 'done', act: modAct('sx-calc') },
-          { x: 37, y: 40, ic: '♟️', t: '数学思维', cls: 'done', act: modAct('sx-math') },
-          { x: 55, y: 68, ic: '🔠', t: '英语语法', cls: 'current', act: modAct('sx-eng') },
-          { x: 73, y: 38, ic: '📖', t: '道法背诵', cls: 'lock', act: modAct('sx-df') },
-          { x: 90, y: 62, ic: '🦊', t: '小狐狸答疑', cls: 'lock', act: 'Tutor.open()' }
+          { x: 20, y: 72, ic: '➗', t: '数学计算', done: doneToday('sx-calc'), act: modAct('sx-calc') },
+          { x: 37, y: 40, ic: '♟️', t: '数学思维', done: doneToday('sx-math'), act: modAct('sx-math') },
+          { x: 55, y: 68, ic: '🔠', t: '英语语法', done: doneToday('sx-eng'), act: modAct('sx-eng') },
+          { x: 73, y: 38, ic: '📖', t: '道法背诵', done: doneToday('sx-df'), act: modAct('sx-df') },
+          { x: 90, y: 62, ic: '🦊', t: '小狐狸答疑', done: false, act: 'Tutor.open()' }
         ]
       : [
-          { x: 20, y: 72, ic: '🌱', t: '听原声', cls: 'done', act: "uxIslandStep('listen'," + book.n + ")" },
-          { x: 37, y: 40, ic: '📖', t: '逐句跟读', cls: 'done', act: "uxIslandStep('read'," + book.n + ")" },
-          { x: 55, y: 68, ic: '🎤', t: '录音对比', cls: 'current', act: "uxIslandStep('compare'," + book.n + ")" },
-          { x: 73, y: 38, ic: '➗', t: '计算小练', cls: 'lock', act: modAct('calc') },
-          { x: 90, y: 62, ic: '🧠', t: '思维小练', cls: 'lock', act: modAct('think') }
+          { x: 20, y: 72, ic: '🌱', t: '听原声', done: listenDoneToday(), act: "uxIslandStep('listen'," + book.n + ")" },
+          { x: 37, y: 40, ic: '📖', t: '逐句跟读', done: shadowDoneToday(), act: "uxIslandStep('read'," + book.n + ")" },
+          { x: 55, y: 68, ic: '🎤', t: '录音对比', done: false, act: "uxIslandStep('compare'," + book.n + ")" },
+          { x: 73, y: 38, ic: '➗', t: '计算小练', done: doneToday('calc'), act: modAct('calc') },
+          { x: 90, y: 62, ic: '🧠', t: '思维小练', done: doneToday('think'), act: modAct('think') }
         ];
+    if (isShawn) {
+      ['sx-calc', 'sx-math', 'sx-eng', 'sx-df'].forEach(function (id, i) { lv[i].recheck = function () { return doneToday(id); }; });
+    } else {
+      lv[0].recheck = listenDoneToday;
+      lv[1].recheck = shadowDoneToday;
+      lv[3].recheck = function () { return doneToday('calc'); };
+      lv[4].recheck = function () { return doneToday('think'); };
+    }
+    var currentSet = false;
+    lv.forEach(function (n) {
+      if (n.done) n.cls = 'done';
+      else if (!currentSet) { n.cls = 'current'; currentSet = true; }
+      else n.cls = 'todo';
+    });
     var ih = '<div class="ux-island-sun"></div><div class="ux-cloud c1"></div><div class="ux-cloud c2"></div>' +
       '<svg class="ux-island-svg" viewBox="0 0 1000 330" preserveAspectRatio="none">' +
       '<path class="ux-road" d="M 200 240 C 300 240, 300 130, 370 132 S 480 230, 550 225 S 680 125, 730 126 S 850 205, 900 205"></path>' +
@@ -247,12 +294,14 @@
     lv.forEach(function (n) {
       ih += '<button type="button" class="ux-level ' + n.cls + '" style="left:' + n.x + '%;top:' + n.y + '%" onclick="' + n.act + '">' +
         n.ic + '<small>' + esc(n.t) + '</small>' +
-        (n.cls === 'done' ? '<span class="ux-lv-star">⭐ 3</span>' : '') + '</button>';
+        (n.cls === 'done' ? '<span class="ux-lv-star">✓</span>' : '') + '</button>';
       if (n.cls === 'current') {
         ih += '<div class="ux-start-bubble" style="left:' + n.x + '%;top:calc(' + n.y + '% - 46px)" onclick="' + n.act + '">START</div>';
       }
     });
     island.innerHTML = ih;
+    window.__uxIslandLevels = lv;
+    island.querySelectorAll('.ux-level').forEach(function (b, i) { b.setAttribute('data-lv', String(i)); });
     dash.insertBefore(island, head.nextSibling);
     dash.insertBefore(focus, island.nextSibling);
 
@@ -298,13 +347,82 @@
     }
   }
 
+  function subpageLabel(pg) {
+    var who = isShawn ? 'Shawn' : 'Elsa';
+    var t = pg.querySelector('.page-title');
+    var name = t ? t.textContent.replace(/^[^\u4e00-\u9fffA-Za-z0-9]+/, '').trim() : '';
+    if (pg.id === 'page-module') {
+      var mt = document.getElementById('module-title');
+      name = mt ? mt.textContent.replace(/^[^\u4e00-\u9fffA-Za-z0-9]+/, '').trim() : '';
+    }
+    return name ? who + ' · ' + name : who;
+  }
+
   /* ===== 子页面顶部「回到闯关地图」：离开首页后仍随时能回到新界面 ===== */
   document.querySelectorAll('.page:not(#page-dashboard)').forEach(function (pg) {
     var bar = document.createElement('div');
     bar.className = 'ux-backbar';
     bar.innerHTML = '<button type="button" onclick="showPage(\'dashboard\')">← 回到闯关地图</button>' +
-      '<span>' + (isShawn ? 'Shawn · 45 分钟专注刷题' : 'Elsa · 英文绘本跟读专区') + '</span>';
+      '<span class="ux-backbar-label">' + esc(subpageLabel(pg)) + '</span>';
     pg.insertBefore(bar, pg.firstChild);
+  });
+
+  window.uxRefreshIsland = function () {
+    var lv = window.__uxIslandLevels;
+    var island = document.getElementById('ux-island');
+    if (!lv || !island) return;
+    // 重新读取今天的完成情况
+    lv.forEach(function (n) { if (typeof n.recheck === 'function') n.done = n.recheck(); });
+    var currentSet = false;
+    lv.forEach(function (n) {
+      if (n.done) n.cls = 'done';
+      else if (!currentSet) { n.cls = 'current'; currentSet = true; }
+      else n.cls = 'todo';
+    });
+    island.querySelectorAll('.ux-level').forEach(function (b) {
+      var n = lv[+b.getAttribute('data-lv')];
+      if (!n) return;
+      b.classList.remove('done', 'current', 'todo', 'lock');
+      b.classList.add(n.cls);
+      var star = b.querySelector('.ux-lv-star');
+      if (n.cls === 'done' && !star) b.insertAdjacentHTML('beforeend', '<span class="ux-lv-star">✓</span>');
+      if (n.cls !== 'done' && star) star.remove();
+    });
+    var bubble = island.querySelector('.ux-start-bubble');
+    var cur = lv.filter(function (n) { return n.cls === 'current'; })[0];
+    if (bubble && cur) {
+      bubble.style.left = cur.x + '%';
+      bubble.style.top = 'calc(' + cur.y + '% - 46px)';
+      bubble.setAttribute('onclick', cur.act);
+    } else if (bubble && !cur) {
+      bubble.style.display = 'none';
+    }
+  };
+  (function () {
+    var orig = window.showPage;
+    if (typeof orig !== 'function') return;
+    window.showPage = function () {
+      var r = orig.apply(this, arguments);
+      if (arguments[0] === 'dashboard') { try { window.uxRefreshIsland(); } catch (e) {} }
+      return r;
+    };
+  })();
+
+  function refreshBackbarLabels() {
+    document.querySelectorAll('.page:not(#page-dashboard)').forEach(function (pg) {
+      var lab = pg.querySelector('.ux-backbar-label');
+      if (lab) lab.textContent = subpageLabel(pg);
+    });
+  }
+  ['showPage', 'openModule'].forEach(function (fn) {
+    var orig = window[fn];
+    if (typeof orig === 'function') {
+      window[fn] = function () {
+        var r = orig.apply(this, arguments);
+        try { refreshBackbarLabels(); setTimeout(refreshBackbarLabels, 120); } catch (e) {}
+        return r;
+      };
+    }
   });
 
   /* 阅读页标题增强 */
@@ -315,34 +433,42 @@
 
   /* ===== 45 分钟专注倒计时 ===== */
   var FOCUS_KEY = 'ux_focus_45_shawn';
+  function focusBtn() { return document.querySelector('.ux-pill button[onclick="uxToggleFocus()"]'); }
+  function focusSaved() { try { return Number(localStorage.getItem(FOCUS_KEY) || 0); } catch (e) { return 0; } }
   window.uxToggleFocus = function () {
-    var btn = document.querySelector('#ux-focus button[onclick="uxToggleFocus()"]');
+    var btn = focusBtn();
     var now = Date.now();
-    var saved = 0;
-    try { saved = Number(localStorage.getItem(FOCUS_KEY) || 0); } catch (e) {}
+    var saved = focusSaved();
     if (saved > now) {
+      // 计时中再点一次是提前结束，不是完成
       try { localStorage.removeItem(FOCUS_KEY); } catch (e) {}
       if (btn) btn.textContent = '开始专注';
       uxTickFocus();
-      if (typeof toast === 'function') toast('🎉 45 分钟专注完成！');
+      if (typeof toast === 'function') toast('已结束本次专注');
       return;
     }
     try { localStorage.setItem(FOCUS_KEY, String(now + 45 * 60 * 1000)); } catch (e) {}
-    if (btn) btn.textContent = '暂停 / 结束';
+    if (btn) btn.textContent = '结束专注';
     uxTickFocus();
     if (typeof toast === 'function') toast('⏱ 45 分钟专注开始，加油！');
   };
   function uxTickFocus() {
     var el = document.getElementById('ux-timer-text');
-    if (!el) return;
-    var saved = 0;
-    try { saved = Number(localStorage.getItem(FOCUS_KEY) || 0); } catch (e) {}
+    var saved = focusSaved();
+    var btn = focusBtn();
+    if (saved > 0 && saved <= Date.now()) {
+      // 倒计时自然走完
+      try { localStorage.removeItem(FOCUS_KEY); } catch (e) {}
+      if (typeof toast === 'function') toast('🎉 45 分钟专注完成！');
+      saved = 0;
+    }
     if (saved <= Date.now()) {
-      el.textContent = '45:00 剩余';
-      var btn = document.querySelector('#ux-focus button[onclick="uxToggleFocus()"]');
+      if (el) el.textContent = '45:00 剩余';
       if (btn) btn.textContent = '开始专注';
       return;
     }
+    if (btn) btn.textContent = '结束专注';
+    if (!el) return;
     var left = Math.ceil((saved - Date.now()) / 1000);
     el.textContent = String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0') + ' 剩余';
   }

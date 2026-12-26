@@ -10,7 +10,7 @@
 
   var SHADOW_DONE_KEY = 'shadow_done_v1';
   var SHADOW_REWARD_KEY = 'shadow_reward_v1';
-  var VOICE_LABEL = '原版固定童声音频 · listen/audio/NN.mp3';
+  var VOICE_LABEL = '原版固定童声音频';
 
   var shadowAudio = null;
   var shadowRecAudio = null;

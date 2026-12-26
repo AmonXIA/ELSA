@@ -19,17 +19,22 @@
   function renderSunflower() {
     var petals = document.getElementById('sf-petals');
     if (!petals) return;
-    var mods = [{ id: 'dashboard', icon: '🏠', title: '首页', act: "showPage('dashboard')" }].concat(curModules());
-    var n = mods.length || 1;
-    /* 只向左上方展开成扇形，避免花瓣被屏幕右侧和底部裁掉 */
-    var radius = n <= 6 ? 230 : (n <= 9 ? 250 : 270);
+    var mods = [{ id: 'dashboard', icon: '🏠', title: '首页', act: "showPage('dashboard')" }];
+    var pid = '';
+    try { pid = typeof PROFILE_ID !== 'undefined' ? PROFILE_ID : ''; } catch (e) {}
+    var listen = { id: 'listen', icon: '🎧', title: '磨耳朵', act: "showPage('listen')" };
+    // Elsa 的模块表里没有磨耳朵（左侧栏单独置顶），太阳花里要补上
+    if (pid !== 'shawn' && document.getElementById('page-listen')) mods.push(listen);
+    mods = mods.concat(curModules());
+    // 100 以内口算练习页存在，但 v43 之后没有任何入口，这里给 Elsa 补回入口
+    if (pid !== 'shawn' && document.getElementById('page-paper')) {
+      mods.push({ id: 'paper', icon: '📄', title: '口算练习', act: "showPage('paper')" });
+    }
+    if (pid === 'shawn' && document.getElementById('page-listen')) mods.push(listen);
     var html = '';
     mods.forEach(function (m, i) {
-      var angle = (n === 1 ? 225 : 180 + (90 / (n - 1)) * i) * Math.PI / 180;
-      var tx = Math.cos(angle) * radius;
-      var ty = Math.sin(angle) * radius;
       var safeAct = String(m.act || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-      html += '<button type="button" class="sf-petal" data-page="' + m.id + '" style="--tx:' + tx.toFixed(1) + 'px;--ty:' + ty.toFixed(1) + 'px" onclick="window.__sfPick && window.__sfPick(\'' + safeAct + '\')">' +
+      html += '<button type="button" class="sf-petal" data-page="' + m.id + '" onclick="window.__sfPick && window.__sfPick(\'' + safeAct + '\')">' +
         '<span class="sf-ico">' + (m.icon || '•') + '</span>' +
         '<span class="sf-label">' + escapeHtml(m.title) + '</span></button>';
     });
@@ -42,6 +47,7 @@
     var backdrop = document.getElementById('sf-backdrop');
     var core = document.getElementById('sf-core');
     if (launcher) launcher.classList.toggle('open', sfOpen);
+    document.body.classList.toggle('sf-menu-open', sfOpen);
     if (backdrop) {
       backdrop.hidden = !sfOpen;
       backdrop.classList.toggle('show', sfOpen);
@@ -56,6 +62,7 @@
     var backdrop = document.getElementById('sf-backdrop');
     var core = document.getElementById('sf-core');
     if (launcher) launcher.classList.remove('open');
+    document.body.classList.remove('sf-menu-open');
     if (backdrop) { backdrop.classList.remove('show'); backdrop.hidden = true; }
     if (core) core.setAttribute('aria-expanded', 'false');
   }

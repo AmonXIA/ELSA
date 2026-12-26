@@ -1,0 +1,104 @@
+/* 审查修正：统一主按钮、背景、对比度、过小文字、窄屏页头、家长看板与跟读面板 */
+html { background: #f4faf4; }
+body.ux-on {
+  background-color: #f4faf4;
+  background-repeat: no-repeat;
+  background-size: 100% 100vh;
+  min-height: 100vh;
+}
+
+/* 主按钮使用当前孩子的强调色，文字用深色保证对比度 */
+body.ux-on .primary-btn,
+body.ux-on .task-btn.primary,
+body.ux-on .controls button.primary,
+body.ux-on .modal-foot button.primary,
+body.ux-on .ux-btn.primary,
+body.ux-on .ux-btn.green {
+  background: var(--accent) !important;
+  border-color: transparent !important;
+  color: #173d00 !important;
+  box-shadow: 0 4px 0 var(--accent-dark) !important;
+  border-radius: 14px;
+  min-height: 44px;
+  font-weight: 800;
+}
+body.ux-on.ux-shawn .primary-btn,
+body.ux-on.ux-shawn .task-btn.primary,
+body.ux-on.ux-shawn .controls button.primary,
+body.ux-on.ux-shawn .modal-foot button.primary,
+body.ux-on.ux-shawn .ux-btn.primary,
+body.ux-on.ux-shawn .ux-btn.green {
+  color: #06344d !important;
+}
+
+/* 绿色 / 蓝色实心控件上的白字对比度不足 */
+body.ux-on .ux-tab.active,
+body.ux-on #tutor-fab {
+  color: #173d00;
+}
+body.ux-on.ux-shawn #tutor-fab { color: #06344d; }
+body.ux-on .ux-level.done,
+body.ux-on .ux-level.current {
+  color: #173d00;
+}
+body.ux-on.ux-shawn .ux-level.done,
+body.ux-on.ux-shawn .ux-level.current { color: #06344d; }
+
+.ux-level.todo {
+  background: #fff;
+  color: #3c3c3c;
+  box-shadow: 0 6px 0 #d9d9d9;
+  border: 2px solid #e5e5e5;
+}
+
+/* 过小的辅助文字 */
+.sf-petal .sf-label,
+.ux-tab-sub,
+.ux-level small,
+.ux-level .ux-lv-star,
+.mcell {
+  font-size: 12px !important;
+}
+
+/* 窄屏不再露出旧的粉紫页头，也不恢复已去掉的底部导航 */
+@media (max-width: 1000px) {
+  body.ux-on .hero { display: none !important; }
+  body.ux-on .bottom-nav { display: none !important; }
+  body.ux-on .top-actions { position: static; justify-content: flex-end; margin: 8px 12px 0; }
+}
+
+/* 家长看板并入主风格 */
+#parent-board .pb-box {
+  border: 2px solid #e5e5e5;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  background: #fff;
+  color: #3c3c3c;
+}
+#parent-board .pb-close {
+  border: 2px solid #e5e5e5;
+  background: #fff;
+  color: #3c3c3c;
+  box-shadow: 0 3px 0 #e5e5e5;
+}
+
+/* 跟读面板去掉粉色 */
+.sh-no { background: var(--accent, #58cc02); color: #173d00; }
+body.ux-shawn .sh-no { color: #06344d; }
+.sh-btn { border-color: #e5e5e5; }
+
+/* 辅导抽屉打开时，太阳花不再压住发送区 */
+body:has(#tutor-drawer.show) #sunflower-launcher,
+body:has(#tutor-drawer.show) #tutor-fab { visibility: hidden; }
+.tu-chips { flex-wrap: wrap; overflow-x: visible; }
+
+/* 窄屏顶部按钮不再压在横向标签栏上 */
+@media (max-width: 1000px) {
+  body.ux-on .top-actions {
+    position: static !important;
+    display: flex;
+    justify-content: flex-end;
+    margin: 8px 12px 0;
+  }
+  .ux-crumb { white-space: normal; line-height: 1.45; display: inline-block; }
+}
+body.ux-on .wrap { padding-bottom: 120px; }
