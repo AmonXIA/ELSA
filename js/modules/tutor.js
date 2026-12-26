@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=70';
+  var FACE = './assets/fox-teacher.png?v=71';
   var FOCUS_SEC = 45 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -835,22 +835,39 @@
     }
     var ctrl = new AbortController();
     state.abort = ctrl;
-    var body = {
-      model: c.model || 'gpt-4o-mini', stream: true, temperature: 0.4, max_tokens: 900,
-      enable_thinking: false, thinking: { type: 'disabled' }, messages: messages
+    /* 硅基流动（含 Qwen3-VL 等）不认 enable_thinking / thinking，带了直接 400；
+       其余服务保留原参数以关闭思考输出。另有 400 参数不兼容自动降级重试兜底。 */
+    var withThinking = !/siliconflow/i.test(String(c.url || ''));
+    var mkBody = function (wt) {
+      var b = {
+        model: c.model || 'gpt-4o-mini', stream: true, temperature: 0.4, max_tokens: 900,
+        messages: messages
+      };
+      if (wt) { b.enable_thinking = false; b.thinking = { type: 'disabled' }; }
+      return b;
     };
-    var res;
-    try {
-      res = await fetch(endpoint(c.url), {
+    var post = function (body) {
+      return fetch(endpoint(c.url), {
         method: 'POST', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
         body: JSON.stringify(body)
       });
+    };
+    var res, rawErr = '';
+    try {
+      res = await post(mkBody(withThinking));
     } catch (e) {
       throw new Error('连不上接口（' + (e && e.name ? e.name : 'network') + '）。检查网络、接口地址，或服务是否允许网页直连（CORS）。');
     }
+    if (!res.ok) rawErr = await res.text().catch(function () { return ''; });
+    if (!res.ok && res.status === 400 && /enable_thinking|does not support parameter|"thinking"/i.test(rawErr)) {
+      try {
+        res = await post(mkBody(false));
+        rawErr = '';
+        if (!res.ok) rawErr = await res.text().catch(function () { return ''; });
+      } catch (e2) { rawErr = String(e2 || ''); }
+    }
     if (!res.ok) {
-      var rawErr = await res.text().catch(function () { return ''; });
       if (res.status === 402 || /balance is insufficient/i.test(rawErr)) {
         throw new Error('硅基流动账户余额不足（HTTP 402）：请到 cloud.siliconflow.cn 充值，或在活动中心领 16 元代金券；充值后无需改设置');
       }
@@ -1006,9 +1023,13 @@
       finishMsg(el);
       el.setAttribute('class', 'tu-msg err');
       var em = (e && e.message) ? String(e.message) : String(e);
-      var visionHint = (state.photo && /image|vision|multimodal|content|400|not.?support/i.test(em))
-        ? '　👉 拍题要用支持图片的模型，请在 ⚙️ 接口设置里换成 gpt-4o-mini / qwen-vl-max / glm-4v / doubao-vision 等视觉模型。' : '';
-      el.textContent = '🦊 ' + em + visionHint;
+      /* 只在「确实与图片有关」时才建议换视觉模型；参数不兼容 / 余额不足要各说各的，
+         否则 400 一律被误导成「换成视觉模型」。 */
+      var hint = '';
+      if (/402|余额不足/.test(em)) hint = '　👉 去 cloud.siliconflow.cn 充值，或在活动中心领 16 元代金券；充值后不用改设置。';
+      else if (/enable_thinking|does not support parameter|"thinking"/i.test(em)) hint = '　👉 这个接口不接受思考模式参数，已自动去掉重试；若仍失败，把 ⚙️ 里的模型名换成该平台支持的 ID。';
+      else if (state.photo && /image|vision|multimodal|不支持图片|does not support.*image/i.test(em)) hint = '　👉 拍题要用支持图片的模型，请在 ⚙️ 接口设置里换成 gpt-4o-mini / qwen-vl-max / glm-4v / doubao-vision 等视觉模型。';
+      el.textContent = '🦊 ' + em + hint;
       /* 只有「确实没配置」才提示去填接口；401/CORS/网络失败要说清真实原因，
          否则用户会误以为自己填过的 API 配置丢了。 */
       setStatus(/还没填接口|接口地址和 API Key/.test(em)
