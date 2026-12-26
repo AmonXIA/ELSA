@@ -19,6 +19,10 @@
   var shadowRecTimer = null;
   var shadowFallbackTimer = null;
   var shadowDoneTimer = null;
+  /* 播放代次：每次新播放自增，旧 audio 的 loadedmetadata/seeked 回调据此失效，
+     否则被 shadowStop 丢弃的实例还会自己 play()，连点就变成多路齐放。 */
+  var shadowPlayToken = 0;
+  var shadowLastTap = { i: -1, t: 0 };
   var shadowRecs = {};
   var shadowCur = null;
   var shadowSents = [];
@@ -77,17 +81,20 @@
 
   function shadowStop(silent) {
     shadowClearTimers();
+    shadowPlayToken++;
     if (shadowRecorder) {
       try { shadowRecorder.onstop = null; shadowRecorder.stop(); } catch (e) {}
       shadowRecorder = null; shadowRecIdx = -1;
     }
     if (shadowAudio) {
-      try { shadowAudio.pause(); shadowAudio.src = ''; } catch (e) {}
+      var oldA = shadowAudio;
       shadowAudio = null;
+      try { oldA.pause(); oldA.src = ''; } catch (e) {}
     }
     if (shadowRecAudio) {
-      try { shadowRecAudio.pause(); shadowRecAudio.src = ''; } catch (e) {}
+      var oldR = shadowRecAudio;
       shadowRecAudio = null;
+      try { oldR.onended = oldR.onerror = null; oldR.pause(); oldR.src = ''; } catch (e) {}
     }
     shadowHighlight(-1);
     $$('.sh-btn-play, .sh-btn-rec, .sh-btn-cmp').forEach(function (b) { b.classList.remove('busy'); });
@@ -113,48 +120,58 @@
     if (!shadowCur) return;
     var s = shadowSents[i];
     if (!s) return;
+    /* 同一句 350ms 内连点只认第一次；回放对比内部调用不受限 */
+    var now = Date.now();
+    if (!isCompare && shadowLastTap.i === i && now - shadowLastTap.t < 350) return;
+    shadowLastTap.i = i; shadowLastTap.t = now;
     shadowStop(true);
+    var token = ++shadowPlayToken;
     shadowHighlight(i);
     var url = listenFileUrl(shadowCur.n);
     var audio = new Audio(url);
     shadowAudio = audio;
     audio.playbackRate = Math.max(0.5, Math.min(1.2, listenRate || 0.85));
     var begun = false, finished = false;
+    function alive() { return token === shadowPlayToken && shadowAudio === audio && !finished; }
     function finish() {
-      if (finished) return;
+      if (finished || token !== shadowPlayToken) return;
       finished = true;
       shadowClearTimers();
       try { audio.pause(); } catch (e) {}
+      if (shadowAudio === audio) { try { audio.src = ''; } catch (e) {} shadowAudio = null; }
       shadowHighlight(-1);
       if (typeof onDone === 'function') onDone();
     }
     function begin() {
-      if (begun || finished) return;
+      if (begun || !alive()) return;
       begun = true;
       audio.play().catch(function (err) {
-        finished = true; shadowHighlight(-1);
+        if (!alive()) return;
+        finished = true; shadowAudio = null; shadowHighlight(-1);
         toast('原版音频播放失败：' + (err && err.message ? err.message : '请点一下页面再试'));
       });
     }
     audio.addEventListener('loadedmetadata', function () {
+      if (!alive()) return;
       try { audio.currentTime = s.start; } catch (e) {}
       if (s.start <= 0.01) begin();
     });
-    audio.addEventListener('seeked', begin);
+    audio.addEventListener('seeked', function () { if (alive()) begin(); });
     audio.addEventListener('timeupdate', function () {
-      if (audio.currentTime >= s.end - 0.03) finish();
+      if (alive() && audio.currentTime >= s.end - 0.03) finish();
     });
-    audio.addEventListener('ended', finish);
+    audio.addEventListener('ended', function () { if (alive()) finish(); });
     audio.addEventListener('error', function () {
-      finished = true; shadowHighlight(-1);
+      if (!alive()) return;
+      finished = true; shadowAudio = null; shadowHighlight(-1);
       toast('原版固定音频缺失：' + url + '（跟读不使用其他音色替代，请把对应 MP3 放回 listen/audio/）');
     });
     audio.load();
-    shadowFallbackTimer = setTimeout(begin, 800);
+    shadowFallbackTimer = setTimeout(function () { if (alive()) begin(); }, 800);
     if (!isCompare) {
       shadowDoneTimer = setTimeout(function () {
         // 超时兜底：一句最长不超过 30 秒
-        if (!finished) finish();
+        if (alive()) finish();
       }, Math.max(8000, (s.end - s.start + 4) * 1000));
     }
   }
@@ -166,19 +183,27 @@
       if (typeof onDone === 'function') onDone();
       return;
     }
-    if (shadowRecAudio) { try { shadowRecAudio.pause(); } catch (e) {} }
+    if (shadowRecAudio) {
+      var old = shadowRecAudio;
+      shadowRecAudio = null;
+      try { old.onended = old.onerror = null; old.pause(); } catch (e) {}
+    }
     var a = new Audio(rec.url);
     shadowRecAudio = a;
+    function current() { return shadowRecAudio === a; }
     a.onended = function () {
+      if (!current()) return;
       shadowRecAudio = null;
       if (typeof onDone === 'function') onDone();
     };
     a.onerror = function () {
+      if (!current()) return;
       shadowRecAudio = null;
       toast('录音回放失败，请重新录一次');
       if (typeof onDone === 'function') onDone();
     };
     a.play().catch(function () {
+      if (!current()) return;
       shadowRecAudio = null;
       if (typeof onDone === 'function') onDone();
     });

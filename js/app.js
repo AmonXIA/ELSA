@@ -2170,6 +2170,23 @@
   }
   /* ===== 磨耳朵：优先播放页面自带的音频文件 listen/audio/NN.mp3 ===== */
   var LISTEN_USE_FILE = true;
+  /* 播放代次令牌：连点「播放」时旧音频的异步回调（loadedmetadata/seeked）会失效，
+     否则被丢弃的 Audio 实例仍会各自 play()，造成「点几遍就响几遍」。 */
+  var listenPlayToken = 0;
+  var listenLastToggle = 0;
+  function listenKillAudio() {
+    listenPlayToken++;
+    if (!listenAudio) return;
+    var a = listenAudio;
+    listenAudio = null;
+    try {
+      a.onloadedmetadata = null; a.ontimeupdate = null;
+      a.onended = null; a.onerror = null;
+      a.pause();
+      a.removeAttribute('src');
+      a.load();
+    } catch (e) {}
+  }
   function listenFileUrl(n) { return 'listen/audio/' + String(n).padStart(2, '0') + '.mp3'; }
   function listenFmtTime(s) {
     if (!isFinite(s) || s < 0) s = 0;
@@ -2195,12 +2212,18 @@
     listenAudio.currentTime = ratio * listenAudio.duration;
   }
   function listenPlayFile(a, onFail) {
+    listenKillAudio();                 // 先彻底停掉任何正在播放 / 加载中的实例
+    const token = listenPlayToken;
     const url = listenFileUrl(a.n);
     const audio = new Audio(url);
+    listenAudio = audio;               // 立刻持有引用，暂停 / 停止随时可控
+    listenPlaying = true;              // 立刻置位，连点会走「暂停」而不是再开一路
+    listenPaint(false);
+    function alive() { return token === listenPlayToken && listenAudio === audio; }
     let ok = false;
     audio.onloadedmetadata = function () {
+      if (!alive()) return;
       ok = true;
-      listenAudio = audio;
       audio.playbackRate = listenRate;
       const total = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
       const sents = listenSents(a.en);
@@ -2220,6 +2243,7 @@
       listenProgressShow(true);
       listenProgressPaint(0, total);
       audio.ontimeupdate = function () {
+        if (!alive()) return;
         listenProgressPaint(audio.currentTime, total);
         let hit = -1;
         for (let i = 0; i < ends.length; i++) {
@@ -2227,14 +2251,23 @@
         }
         if (listenIdx !== hit) { listenIdx = hit; listenPaint(true); }
       };
-      audio.onended = function () { listenPlaying = false; listenIdx = -1; listenProgressPaint(total, total); listenFinishAll(); };
-      audio.onerror = function () { listenPlaying = false; listenProgressShow(false); if (onFail) onFail(); };
-      audio.play().catch(function () { listenPlaying = false; if (onFail) onFail(); });
-      listenPlaying = true;
-      listenPaint(false);
+      audio.onended = function () {
+        if (!alive()) return;
+        listenKillAudio();
+        listenPlaying = false; listenIdx = -1; listenProgressPaint(total, total); listenFinishAll();
+      };
+      audio.onerror = function () {
+        if (!alive()) return;
+        listenKillAudio();
+        listenPlaying = false; listenProgressShow(false); if (onFail) onFail();
+      };
+      audio.play().catch(function () {
+        if (!alive()) return;
+        listenPlaying = false; if (onFail) onFail();
+      });
       toast('播放内置音频（' + a.title + '）');
     };
-    audio.onerror = function () { if (!ok && onFail) onFail(); };
+    audio.onerror = function () { if (alive() && !ok && onFail) onFail(); };
     audio.load();
   }
   function listenSents(en) {
@@ -2333,7 +2366,7 @@
   }
   function listenStop(keepSentence) {
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
-    try { if (listenAudio) { listenAudio.pause(); listenAudio = null; } } catch (e) {}
+    listenKillAudio();
     listenPlaying = false;
     if (!keepSentence) listenIdx = -1;
     listenProgressShow(false);
@@ -2356,6 +2389,10 @@
   }
   function listenToggle() {
     if (!listenCur) return;
+    /* 连点去重：300ms 内的重复点击直接忽略，避免手抖连点触发多次播放 */
+    const nowMs = Date.now();
+    if (nowMs - listenLastToggle < 300) return;
+    listenLastToggle = nowMs;
     if (listenPlaying) { listenPause(); return; }
     if (LISTEN_USE_FILE && !listenPlaying && listenIdx < 0) {
       listenPlayFile(listenCur, function () { LISTEN_USE_FILE = false; listenResume(); });
@@ -4896,7 +4933,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v54 Apple Pencil 悬停不落笔·全部分组支持按题批改·地图卡通形象固定'
+  var BUILD_TAG = '2026-12-26 v60 绘本跟读连点不叠加播放·单次播放只响一遍'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

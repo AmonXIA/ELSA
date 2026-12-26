@@ -277,7 +277,7 @@
   var trail = document.createElement('div');
   trail.id = 'hd-trail';
   trail.className = 'hd-trail';
-  var heroImg = isShawn ? './assets/shawn-bear.png?v=59' : './assets/elsa-bunny.png?v=59';
+  var heroImg = isShawn ? './assets/shawn-bear.png?v=60' : './assets/elsa-bunny.png?v=60';
   var t = trailSvg();
   if (isShawn) {
     t += '<img class="hd-mascot hd-bear" style="left:48%;top:16%" src="' + heroImg + '" alt="Shawn 小熊">';
@@ -320,7 +320,7 @@
       '</div>' +
       '<div class="ux-side">' +
         '<div class="ux-card ux-cream">' +
-          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=59" alt="小狐狸老师"></span>' +
+          '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/fox-teacher.png?v=60" alt="小狐狸老师"></span>' +
           '<div><div class="ux-side-title">小狐狸老师 · 解题思路卡</div><div class="ux-side-sub">流式语音讲题 · 可随时追问</div></div></div>' +
           '<ol class="ux-steps"><li>含 x 的项移到左边，记得变号</li><li>常数项移到右边，合并同类项</li><li>系数化 1，代回检验</li></ol>' +
           '<div class="ux-tipbox">先自己想 30 秒～ 答错自动由小狐狸流式语音讲解，还能一题一题追问。</div>' +
@@ -360,7 +360,7 @@
         '</div>' +
       '</div>' +
       '<div class="ux-side"><div class="ux-card">' +
-        '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/elsa-bunny.png?v=59" alt="花园小兔伙伴"></span>' +
+        '<div class="ux-side-head"><span class="ux-mascot-box"><img class="ux-mascot" src="./assets/elsa-bunny.png?v=60" alt="花园小兔伙伴"></span>' +
         '<div><div class="ux-side-title">伴读小任务</div><div class="ux-side-sub">花园小兔陪你读</div></div></div>' +
         '<div class="ux-tipbox" style="margin-top:10px">' +
           (book.words && book.words.length ? '<b>生词：</b>' + esc(book.words.slice(0, 3).map(function (w) { return w[0]; }).join(' · ')) + '<br><br>' : '') +
