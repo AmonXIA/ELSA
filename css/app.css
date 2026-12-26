@@ -1309,6 +1309,37 @@ body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width
     scrollbar-width: thin;
   }
   #wb-modal .modal-foot { flex: 0 0 auto; overflow: visible; }
+  /* 错题本按科目分组 + 按题型举一反三 */
+  #wb-modal .wb-subject-bar {
+    flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 10px 20px 4px; border-bottom: 2px dashed var(--line, #ecd9b4);
+  }
+  #wb-modal .wb-sub-chip {
+    border: 2px solid #ecd9b4; border-bottom: 4px solid #d9c39c; border-radius: 999px;
+    background: #fffaf0; color: #8a7659; font-size: 13px; font-weight: 800;
+    padding: 6px 14px; cursor: pointer; transition: transform .15s ease, background .15s ease;
+  }
+  #wb-modal .wb-sub-chip:hover { transform: translateY(-2px); }
+  #wb-modal .wb-sub-chip.on { background: #ffd873; color: #6b4b18; border-color: #e9b94e; border-bottom-color: #c9902c; }
+  #wb-modal .wb-subject-group { margin: 12px 0 18px; }
+  #wb-modal .wb-subject-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: #fff6df; border: 2px dashed #ecd9b4; border-radius: 14px;
+    padding: 8px 12px; margin-bottom: 10px;
+  }
+  #wb-modal .wb-subject-head b { font-size: 15px; color: #7a5a20; }
+  #wb-modal .wb-similar-btn {
+    border: 2px solid #e9b94e; border-bottom: 4px solid #c9902c; border-radius: 999px;
+    background: #fff; color: #8a6320; font-size: 12px; font-weight: 800;
+    padding: 5px 11px; cursor: pointer; white-space: nowrap;
+  }
+  #wb-modal .wb-similar-btn:hover { background: #fff2c9; }
+  #wb-modal .wb-similar-btn:active { transform: translate(1px, 2px); border-bottom-width: 2px; }
+  #wb-modal .wb-item-top { flex-wrap: wrap; }
+  /* wordbook.css 的全局 .wb-item 是 flex，会把错题本条目挤成窄列，这里还原成纵向卡片 */
+  #wb-modal .wb-item { display: block; }
+  #wb-modal .wb-q { white-space: pre-wrap; word-break: break-word; }
+  #wb-modal .wb-time { flex: 1; }
   @media (max-height: 760px) {
     #wb-modal .modal-panel { max-height: 94vh; }
   }

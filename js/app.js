@@ -285,13 +285,50 @@
   /* ============ 错题本（思维小练） ============ */
   const WB_KEY = 'sxmath_wrongbook_v1';
   let wrongBook = loadWrongBook();
+  /* 按科目分组：新题写入时带 subject，老错题按题型/题干兜底推断 */
+  const SUBJECTS = [
+    { key: 'math', name: '数学' }, { key: 'eng', name: '英语' }, { key: 'chin', name: '语文' },
+    { key: 'df', name: '道法' }, { key: 'ls', name: '历史' }, { key: 'dl', name: '地理' },
+    { key: 'sw', name: '生物' }, { key: 'other', name: '其它' }
+  ];
+  let wbSubjectFilter = 'all';
+  function subjectName(key) { for (let i = 0; i < SUBJECTS.length; i++) if (SUBJECTS[i].key === key) return SUBJECTS[i].name; return '其它'; }
+  function subjectOf(w) {
+    if (w && w.subject) return w.subject;
+    const t = String((w && w.typeTitle) || ''), id = String((w && w.typeId) || ''), q = String((w && w.q) || '');
+    const s = t + ' ' + id;
+    if (/语文|古文|古诗|文言/.test(s)) return 'chin';
+    if (/道法|道德与法治|政治/.test(s)) return 'df';
+    if (/历史/.test(s)) return 'ls';
+    if (/地理/.test(s)) return 'dl';
+    if (/生物/.test(s)) return 'sw';
+    if (/英语|语法|真题|阅读理解|完形|单选|译林/.test(s)) return 'eng';
+    if (/^se\d|^er\d/.test(id)) return 'eng';
+    if (/数学|计算|思维|有理数|整式|巧算|数图形|找规律|应用题|几何|分数|方程/.test(s)) return 'math';
+    const letters = (q.match(/[A-Za-z]/g) || []).length;
+    if (letters >= 12 && letters / Math.max(1, q.replace(/\s/g, '').length) > 0.5) return 'eng';
+    if (/^t\d|^st\d|^type:|^mathcalc:/.test(id)) return 'math';
+    return 'other';
+  }
+  /* 供小狐狸按科目 / 题型生成举一反三题（返回只读副本） */
+  function getWrongBook() {
+    return wrongBook.map(function (w) {
+      return {
+        id: w.id, typeId: w.typeId, typeTitle: w.typeTitle || '',
+        subject: subjectOf(w), topic: w.topic || w.typeTitle || '',
+        q: w.q, a: w.a, time: w.time
+      };
+    });
+  }
   function loadWrongBook() { try { const v = localStorage.getItem(pk(WB_KEY)); return v ? JSON.parse(v) : []; } catch (e) { return []; } }
   function saveWrongBook() { try { localStorage.setItem(pk(WB_KEY), JSON.stringify(wrongBook)); } catch (e) {} }
   function addWrong(typeId, i) {
     const p = findProblem(typeId, i);
     if (!p) return;
     if (wrongBook.some(w => w.typeId === typeId && w.q === p.q)) return;
-    wrongBook.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId, typeTitle: p.title, q: p.q, a: p.a, time: new Date().toLocaleString() });
+    const meta = { typeId: typeId, typeTitle: p.title, q: p.q };
+    wrongBook.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId, typeTitle: p.title,
+      subject: subjectOf(meta), topic: p.title, q: p.q, a: p.a, time: new Date().toLocaleString() });
     saveWrongBook(); updateAddedMarks(); updateWrongBadge(); toast('已加入错题本');
   }
   /* 小狐狸逐题闯关：本轮错题批量收进错题本。
@@ -306,6 +343,8 @@
       wrongBook.push({
         id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7),
         typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关',
+        subject: r.subject || subjectOf({ typeId: 'tutor', typeTitle: r.topic, q: r.q }),
+        topic: r.topic || '小狐狸闯关',
         q: r.q, a: r.answer, time: new Date().toLocaleString()
       });
       added++;
@@ -896,15 +935,41 @@
   function renderWrongBook() {
     const list = document.getElementById('wb-list');
     const count = document.getElementById('wb-count');
+    const bar = document.getElementById('wb-subject-bar');
     count.textContent = wrongBook.length ? '（共 ' + wrongBook.length + ' 题）' : '';
-    if (!wrongBook.length) { list.innerHTML = '<p class="wb-empty">还没有错题。做题时点每题右侧的「＋错题本」即可收藏。</p>'; return; }
+    if (!wrongBook.length) {
+      if (bar) bar.innerHTML = '';
+      list.innerHTML = '<p class="wb-empty">还没有错题。做题时点每题右侧的「＋错题本」即可收藏。</p>';
+      return;
+    }
+    const groups = {};
+    wrongBook.forEach(w => { const k = subjectOf(w); (groups[k] || (groups[k] = [])).push(w); });
+    if (bar) {
+      let bh = '<button class="wb-sub-chip' + (wbSubjectFilter === 'all' ? ' on' : '') + '" data-s="all">全部 ' + wrongBook.length + '</button>';
+      SUBJECTS.forEach(s => {
+        if (!groups[s.key] || !groups[s.key].length) return;
+        bh += '<button class="wb-sub-chip' + (wbSubjectFilter === s.key ? ' on' : '') + '" data-s="' + s.key + '">' + s.name + ' ' + groups[s.key].length + '</button>';
+      });
+      bar.innerHTML = bh;
+      bar.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', function () {
+        wbSubjectFilter = this.getAttribute('data-s'); renderWrongBook();
+      }));
+    }
     let html = '';
-    wrongBook.forEach(w => {
-      html += '<div class="wb-item" data-id="' + w.id + '">'
-        + '<div class="wb-item-top"><span class="wb-type">' + escapeHtml(w.typeTitle) + '</span><span class="wb-time">' + escapeHtml(w.time) + '</span>'
-        + '<button class="wb-del" onclick="removeWrong(\'' + w.id + '\')">删除</button></div>'
-        + '<div class="wb-q">' + escapeHtml(w.q) + '</div>'
-        + '<details class="wb-a"><summary>答案</summary><div>' + escapeHtml(w.a) + '</div></details></div>';
+    SUBJECTS.forEach(s => {
+      const arr = groups[s.key];
+      if (!arr || !arr.length || (wbSubjectFilter !== 'all' && wbSubjectFilter !== s.key)) return;
+      html += '<div class="wb-subject-group"><div class="wb-subject-head"><b>' + subjectName(s.key) + ' · ' + arr.length + ' 题</b>' +
+        '<button class="wb-similar-btn" onclick="window.Tutor && window.Tutor.practiceSubject(\'' + s.key + '\')">🔁 练这一科（按题型举一反三）</button></div>';
+      arr.forEach(w => {
+        html += '<div class="wb-item" data-id="' + w.id + '">'
+          + '<div class="wb-item-top"><span class="wb-type">' + escapeHtml(w.typeTitle || subjectName(s.key)) + '</span><span class="wb-time">' + escapeHtml(w.time) + '</span>'
+          + '<button class="wb-similar-btn" onclick="window.Tutor && window.Tutor.practiceSimilar(\'' + w.id + '\')">🔁 举一反三</button>'
+          + '<button class="wb-del" onclick="removeWrong(\'' + w.id + '\')">删除</button></div>'
+          + '<div class="wb-q">' + escapeHtml(w.q) + '</div>'
+          + '<details class="wb-a"><summary>答案</summary><div>' + escapeHtml(w.a) + '</div></details></div>';
+      });
+      html += '</div>';
     });
     list.innerHTML = html;
   }
@@ -4965,7 +5030,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v86 跟读录音本机持久保存不再丢失；移除页面说明注释'
+  var BUILD_TAG = '2026-12-26 v87 英语题库全量 + 阅读理解；错题本按科目分组并按题型举一反三'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

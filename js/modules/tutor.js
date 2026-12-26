@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=86';
+  var FACE = './assets/fox-teacher.png?v=87';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -1195,6 +1195,7 @@
   function buildContextBlock(ctx) {
     if (!ctx || !ctx.q) return '';
     return '【当前题目】' + ctx.q +
+      (ctx.passage && ctx.passage.length ? '\n【阅读材料】' + ctx.passage.join(' ') : '') +
       (ctx.options && ctx.options.length ? '\n【选项】' + ctx.options.join(' / ') : '') +
       (ctx.answer !== undefined && ctx.answer !== '' ? '\n【正确答案】' + ctx.answer : '') +
       (ctx.student ? '\n【学生作答】' + ctx.student : '') +
@@ -1344,7 +1345,9 @@
       startPhotoExplain(dataUrl, question);
     },
     close: closeDrawer,
-    startFocus: function (poolKey) { startFocus(poolKey); }
+    startFocus: function (poolKey) { startFocus(poolKey); },
+    practiceSimilar: practiceSimilar,
+    practiceSubject: practiceSubject
   };
   function closeDrawer() {
     var d = document.getElementById('tutor-drawer');
@@ -1375,6 +1378,72 @@
     } catch (e) {}
     return out;
   }
+  /* 顶层 const 声明的数据在全局词法环境里，不在 window 上；直接 eval 才能取到 */
+  function globalArr(name) {
+    try {
+      if (typeof window[name] !== 'undefined') return window[name];
+      if (typeof eval(name) !== 'undefined') return eval(name);
+    } catch (e) {}
+    return null;
+  }
+  /* data.js 已经把 BATCH2/3/4 的组 push 进 ENG_REAL，按对象引用去重，避免真题抽两遍 */
+  function engRealGroups() {
+    var real = [];
+    ['ENG_REAL', 'ENG_REAL_BATCH2', 'ENG_REAL_BATCH3', 'ENG_REAL_BATCH4'].forEach(function (name) {
+      (globalArr(name) || []).forEach(function (g) { if (g && real.indexOf(g) < 0) real.push(g); });
+    });
+    return real;
+  }
+  /* 阅读理解：复用磨耳朵的 100 篇英文短文，每题都带可收起的阅读材料。
+     选标题题有唯一客观答案；短文后的思考题用「口头作答后自评」模式。 */
+  function readingQuestions(onlyBook) {
+    var arts = globalArr('LISTEN_ARTICLES') || [];
+    var titles = arts.map(function (a) { return a && a.title; }).filter(Boolean);
+    var qa = [];
+    arts.forEach(function (a) {
+      if (!a || !a.en || (onlyBook && a.title !== onlyBook)) return;
+      var paras = String(a.en).match(/[^.!?]+[.!?]+/g) || [String(a.en)];
+      var distract = shuffle(titles.filter(function (t) { return t !== a.title; })).slice(0, 3);
+      qa.push({
+        q: 'Read the passage above. What is the best title for it?\n（读完上面的短文，选出最合适的标题）',
+        options: shuffle([a.title].concat(distract)), answer: a.title,
+        exp: '短文大意：' + String(a.zh || '').slice(0, 70) + '…',
+        kind: 'choice', topic: '阅读理解 · 选标题', passage: paras, book: a.title
+      });
+      (a.q || []).forEach(function (qq, qi) {
+        qa.push({
+          q: String(qq).replace(/^\d+[\.、]\s*/, '') + ((a.qZh || [])[qi] ? '\n（' + a.qZh[qi] + '）' : ''),
+          answer: '开放题 · 口头作答后自评',
+          exp: '对照短文原句口头回答；参考译文：' + String(a.zh || '').slice(0, 70) + '…',
+          kind: 'recite', topic: '阅读理解 · 简答', passage: paras, book: a.title
+        });
+      });
+    });
+    return qa;
+  }
+  function engItemQs(arr) {
+    return arr.map(function (p) {
+      return {
+        q: p.q, answer: String(p.ans), exp: p.exp || '', options: p.options || null,
+        kind: p.options ? 'choice' : 'input', topic: '语法 · ' + (p.sem || '') + ' · ' + (p.type || '')
+      };
+    });
+  }
+  function realQs(groups, type) {
+    var out = [];
+    groups.forEach(function (g) {
+      if (type && (g.type || '') !== type) return;
+      var topic = g.passage ? ('阅读理解 · ' + (g.type || '完形填空')) : ('真题 · ' + (g.type || '单选') + ' · ' + (g.label || ''));
+      (g.items || []).forEach(function (p) {
+        out.push({
+          q: p.q, answer: String(p.ans), exp: p.exp || '', options: p.options || null,
+          kind: p.options ? 'choice' : 'input', topic: topic,
+          passage: g.passage || null, ref: g.label || ''
+        });
+      });
+    });
+    return out;
+  }
   function bankOptions() {
     var opts = [
       { key: 'mathcalc:rational', label: '数学计算 · 有理数500题' },
@@ -1385,8 +1454,13 @@
       var types = (typeof window.SHAWN_TYPES !== 'undefined') ? window.SHAWN_TYPES : (typeof SHAWN_TYPES !== 'undefined' ? SHAWN_TYPES : []);
       types.forEach(function (t) { opts.push({ key: 'type:' + t.pool, label: '数学思维 · ' + t.title }); });
     } catch (e) {}
-    opts.push({ key: 'eng:items', label: '英语语法 · 译林易错题库' });
-    opts.push({ key: 'eng:real', label: '英语 · 中考真题精选' });
+    var nItems = (globalArr('ENG_ITEMS') || []).length;
+    var nReal = 0;
+    engRealGroups().forEach(function (g) { nReal += (g.items || []).length; });
+    var nArts = (globalArr('LISTEN_ARTICLES') || []).length;
+    opts.push({ key: 'eng:items', label: '英语语法 · 译林易错题库（' + nItems + ' 题）' });
+    opts.push({ key: 'eng:real', label: '英语 · 中考真题精选（' + nReal + ' 题）' });
+    opts.push({ key: 'eng:reading', label: '英语 · 阅读理解（' + nArts + ' 篇短文）' });
     opts.push({ key: 'recite:df', label: '道法背诵' });
     opts.push({ key: 'recite:ls', label: '历史背诵' });
     opts.push({ key: 'recite:dl', label: '地理背诵' });
@@ -1414,19 +1488,12 @@
       } else if (key.indexOf('type:') === 0) {
         out = genFrom(key.slice(5), 40);
       } else if (key === 'eng:items' && typeof ENG_ITEMS !== 'undefined') {
-        out = shuffle(ENG_ITEMS).slice(0, 60).map(function (p) {
-          return { q: p.q, answer: String(p.ans), exp: p.exp || '', options: p.options || null, kind: p.options ? 'choice' : 'input' };
-        });
+        /* 英语题库不再硬截 60 题：全量洗牌，20 分钟到点时按实际完成量总结 */
+        out = shuffle(engItemQs(ENG_ITEMS));
       } else if (key === 'eng:real') {
-        var real = [];
-        ['ENG_REAL', 'ENG_REAL_BATCH2', 'ENG_REAL_BATCH3', 'ENG_REAL_BATCH4'].forEach(function (name) {
-          try { var arr = (typeof window[name] !== 'undefined') ? window[name] : (typeof eval(name) !== 'undefined' ? eval(name) : []); real = real.concat(arr || []); } catch (e) {}
-        });
-        var items = [];
-        real.forEach(function (g) { (g.items || []).forEach(function (p) { items.push(p); }); });
-        out = shuffle(items).slice(0, 60).map(function (p) {
-          return { q: p.q, answer: String(p.ans), exp: p.exp || '', options: p.options || null, kind: p.options ? 'choice' : 'input' };
-        });
+        out = shuffle(realQs(engRealGroups()));
+      } else if (key === 'eng:reading') {
+        out = shuffle(readingQuestions());
       } else if (key.indexOf('recite:') === 0) {
         var bank = (typeof RECITE_BANKS !== 'undefined') && RECITE_BANKS[key.slice(7)];
         if (bank && bank.terms) {
@@ -1449,6 +1516,98 @@
       }
     } catch (e) {}
     return out;
+  }
+
+  /* ============ 错题举一反三：按科目 + 题型生成同类变式 ============ */
+  function dedupeQs(list, excludeQ) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (q) {
+      if (!q || !q.q || q.q === excludeQ || seen[q.q]) return;
+      seen[q.q] = 1; out.push(q);
+    });
+    return out;
+  }
+  function similarQuestions(w, n) {
+    n = n || 5;
+    var topic = String(w.topic || w.typeTitle || '');
+    var subj = w.subject || 'other';
+    var out = [];
+    function fill(list) { out = out.concat(list || []); }
+    if (subj === 'math') {
+      /* 数学优先用同一题库的生成器出真正的新题，而不是从旧题里挑 */
+      var poolKey = '', all = bankOptions();
+      for (var i = 0; i < all.length; i++) {
+        var o = all[i];
+        if ((o.key.indexOf('mathcalc:') === 0 || o.key.indexOf('type:') === 0) &&
+            (topic === o.label || topic.indexOf(o.label) >= 0 || o.label.indexOf(topic) >= 0)) {
+          poolKey = o.key.slice(o.key.indexOf(':') + 1); break;
+        }
+      }
+      fill(genFrom(poolKey || 'all', n + 3));
+      out.forEach(function (q) { q.topic = topic || '数学 · 举一反三'; });
+    } else if (subj === 'eng') {
+      if (/^语法\s*·/.test(topic)) {
+        var m = topic.match(/^语法\s*·\s*(.+?)\s*·\s*(.+)$/);
+        var sem = m ? m[1] : '', ty = m ? m[2] : '';
+        var items = globalArr('ENG_ITEMS') || [];
+        fill(engItemQs(items.filter(function (p) { return p.sem === sem && p.type === ty; })));
+        if (out.length < n) fill(engItemQs(items.filter(function (p) { return p.type === ty; })));
+        if (out.length < n) fill(engItemQs(items));
+      } else if (/阅读理解|完形/.test(topic)) {
+        var rq = readingQuestions().filter(function (q) { return q.answer !== w.a; });
+        fill(rq.filter(function (q) { return q.kind === 'choice'; }));
+        if (out.length < n) fill(rq);
+      } else if (/真题|单选/.test(topic)) {
+        var ty2 = (topic.match(/真题\s*·\s*([^\s·]+)/) || [])[1] || '';
+        fill(realQs(engRealGroups(), ty2 || '单选'));
+        if (out.length < n) fill(realQs(engRealGroups()));
+      }
+      if (out.length < n) fill(engItemQs(globalArr('ENG_ITEMS') || []));
+      if (out.length < n) fill(realQs(engRealGroups()));
+    } else if (subj === 'chin') {
+      fill(shuffle(buildPool('chin')));
+    } else if (/^(df|ls|dl|sw)$/.test(subj)) {
+      fill(shuffle(buildPool('recite:' + subj)));
+    } else {
+      fill(shuffle(engItemQs(globalArr('ENG_ITEMS') || [])));
+      fill(genFrom('all', 4));
+    }
+    return shuffle(dedupeQs(out, w.q)).slice(0, n);
+  }
+  function wrongBookSnapshot() {
+    try { return (typeof window.getWrongBook === 'function') ? window.getWrongBook() : []; } catch (e) { return []; }
+  }
+  function closeWrongModal() {
+    try { var m = document.getElementById('wb-modal'); if (m) m.classList.remove('show'); } catch (e) {}
+  }
+  function practiceSimilar(id) {
+    var book = wrongBookSnapshot(), w = null;
+    for (var i = 0; i < book.length; i++) if (book[i].id === id) { w = book[i]; break; }
+    if (!w) { tuToast('找不到这道错题'); return; }
+    var qs = similarQuestions(w, 5);
+    if (!qs.length) { tuToast('这个题型暂时没有可自动出的同类题，点「🔊 流式讲解」让小狐狸讲'); return; }
+    startFocus({
+      key: (w.subject === 'math' ? 'type:similar' : 'similar'),
+      label: '举一反三 · ' + (w.topic || w.typeTitle || '同类变式'), qs: qs
+    });
+    closeWrongModal();
+  }
+  function practiceSubject(key) {
+    var book = wrongBookSnapshot().filter(function (w) { return (w.subject || 'other') === key; });
+    if (!book.length) { tuToast('这一科还没有错题'); return; }
+    var byTopic = {};
+    book.forEach(function (w) { var t = w.topic || w.typeTitle || '同类变式'; (byTopic[t] || (byTopic[t] = [])).push(w); });
+    var topics = Object.keys(byTopic), qs = [];
+    var per = Math.max(2, Math.min(4, Math.round(15 / topics.length)));
+    topics.forEach(function (t) { qs = qs.concat(similarQuestions(byTopic[t][0], per)); });
+    qs = shuffle(dedupeQs(qs, '')).slice(0, 18);
+    if (!qs.length) { tuToast('这一科暂时没有可自动出的同类题'); return; }
+    var name = (typeof window.subjectName === 'function') ? window.subjectName(key) : key;
+    startFocus({
+      key: (key === 'math' ? 'type:similar' : 'similar'),
+      label: '举一反三 · ' + name + '（按 ' + topics.length + ' 个题型）', qs: qs
+    });
+    closeWrongModal();
   }
 
   /* ============ 20 分钟逐题闯关 ============ */
@@ -1478,7 +1637,7 @@
     bankOptions().forEach(function (o) {
       var op = document.createElement('option'); op.value = o.key; op.textContent = o.label; sel.appendChild(op);
     });
-    sel.addEventListener('change', function () { startFocus(this.value); });
+    sel.addEventListener('change', function () { if (this.value !== 'similar') startFocus(this.value); });
     f.querySelector('#tf-exit').addEventListener('click', function () { f.classList.remove('show'); stopFocusTimer(); });
     f.querySelector('#tf-finish').addEventListener('click', finishFocus);
     f.querySelector('#tf-skip').addEventListener('click', function () {
@@ -1493,13 +1652,24 @@
   }
   function startFocus(poolKey) {
     ensureUI(); ensureFocusUI();
-    var key = poolKey || document.getElementById('tf-pool').value || 'mathcalc:rational';
-    document.getElementById('tf-pool').value = key;
+    /* cfg 模式：错题举一反三直接传入已经生成好的同类题，复用整套闯关/讲解/错题回流 */
+    var cfg = (poolKey && typeof poolKey === 'object') ? poolKey : null;
+    var sel = document.getElementById('tf-pool');
+    if (cfg) {
+      if (!sel.querySelector('option[value="similar"]')) {
+        var op = document.createElement('option'); op.value = 'similar'; op.textContent = '🔁 举一反三 · 当前练习'; sel.appendChild(op);
+      }
+      sel.value = 'similar';
+    } else {
+      var tmp = sel.querySelector('option[value="similar"]'); if (tmp) tmp.remove();
+      sel.value = poolKey || sel.value || 'mathcalc:rational';
+    }
+    var key = cfg ? (cfg.key || 'similar') : sel.value;
     stopFocusTimer(); stopSpeech();
-    var qs = buildPool(key);
+    var qs = cfg ? (cfg.qs || []) : buildPool(key);
     if (!qs.length) { tuToast('这个题库暂时读不到题目，换一个试试'); return; }
     state.focus = {
-      key: key, label: poolLabel(key), qs: qs, idx: 0, start: Date.now(), left: FOCUS_SEC,
+      key: key, label: cfg ? (cfg.label || '举一反三') : poolLabel(key), qs: qs, idx: 0, start: Date.now(), left: FOCUS_SEC,
       results: [], answered: false, sel: null, skipped: 0, streak: 0, best: 0
     };
     document.getElementById('tutor-focus').classList.add('show');
@@ -1550,8 +1720,16 @@
       ? '<div class="tf-scratch-head">✏️ 草稿纸 <span>可手写演算 · Apple Pencil 可用</span></div>' +
         '<canvas class="scratch tf-scratch" width="2" height="2" aria-label="草稿纸"></canvas>'
       : '';
+    /* 阅读理解 / 完形填空：题干上方放可收起的原始阅读材料 */
+    var passageHtml = (q.passage && q.passage.length)
+      ? '<details class="tf-passage" open><summary>📖 阅读材料（可收起）' +
+          (q.book ? ' · ' + tuEsc(q.book) : (q.ref ? ' · ' + tuEsc(q.ref) : '')) + '</summary>' +
+        '<div class="tf-passage-txt">' + q.passage.map(function (p) { return '<p>' + tuEsc(p) + '</p>'; }).join('') +
+        '</div></details>'
+      : '';
     stage.innerHTML = '<div class="tf-card">' +
       '<div class="tf-kicker"><span>' + tuEsc(f.label) + '</span><span>' + (q.topic ? tuEsc(q.topic) : (q.kind === 'recite' ? '背诵自评' : q.kind === 'choice' ? '选择题' : '填空题')) + '</span></div>' +
+      passageHtml +
       '<div class="tf-q">' + tuEsc(q.q) + '</div>' + optsHtml +
       scratchHtml +
       '<div id="tf-verdict"></div>' +
@@ -1619,7 +1797,7 @@
     document.getElementById('tf-tutor-explain').addEventListener('click', function () {
       Tutor.openFor({
         q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label,
-        options: q.options || null
+        options: q.options || null, passage: q.passage || null
       }, true);
     });
     document.getElementById('tf-next').addEventListener('click', function () {
@@ -1628,7 +1806,7 @@
     });
     if (!ok) {
       // 错题自动弹出小狐狸流式语音讲解（不打断看题，可随时关）
-      Tutor.openFor({ q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label, options: q.options || null }, true);
+      Tutor.openFor({ q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label, options: q.options || null, passage: q.passage || null }, true);
     }
   }
   function saveWrongItems(list, quiet) {
@@ -1683,7 +1861,7 @@
       '<div class="tf-sec-t">📊 薄弱知识点（按错题数）</div>' +
       (weak.length ? weak.map(function (t) {
         var pct = Math.round(topics[t] / Math.max(1, wrongs.length) * 100);
-        return '<div class="tf-weak-row"><span>' + tuEsc(t) + '</span><div class="tf-weak-bar"><i style="width:' + pct + '%"></i></div><em>' + topics[t] + ' 题</em></div>';
+        return '<div class="tf-weak-row"><span title="' + tuEsc(t) + '">' + tuEsc(t) + '</span><div class="tf-weak-bar"><i style="width:' + pct + '%"></i></div><em>' + topics[t] + ' 题</em></div>';
       }).join('') : '<p style="font-size:13px;color:#5c7096">本轮全对，没有薄弱点 👏</p>') +
       '<div class="tf-sec-t">🦊 小狐狸建议</div><div class="tf-advice">' + tuEsc(advice) + '</div>' +
       (wrongs.length ? '<div class="tf-sec-t">📓 错题清单（点「讲解」逐题听语音）</div><div class="tf-wrong-list">' +
