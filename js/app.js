@@ -422,7 +422,9 @@
     'edge-xiaoxiao': { ttsUrl: 'http://localhost:5050/v1', ttsKey: 'any', ttsModel: 'tts-1', ttsVoice: 'zh-CN-XiaoxiaoNeural', ttsInstructions: '', ttsSpeed: '0.95' },
     'edge-xiaoyi': { ttsUrl: 'http://localhost:5050/v1', ttsKey: 'any', ttsModel: 'tts-1', ttsVoice: 'zh-CN-XiaoyiNeural', ttsInstructions: '', ttsSpeed: '0.95' },
     'edge-yunxi': { ttsUrl: 'http://localhost:5050/v1', ttsKey: 'any', ttsModel: 'tts-1', ttsVoice: 'zh-CN-YunxiNeural', ttsInstructions: '', ttsSpeed: '0.95' },
-    'openai': { ttsUrl: '', ttsKey: '', ttsModel: 'gpt-4o-mini-tts', ttsVoice: 'coral', ttsInstructions: '用自然、温柔、稍慢的普通话朗读，像真人老师耐心讲题，语调有起伏，不要机械平铺。', ttsSpeed: '0.95' }
+    'openai': { ttsUrl: '', ttsKey: '', ttsModel: 'gpt-4o-mini-tts', ttsVoice: 'coral', ttsInstructions: '用自然、温柔、稍慢的普通话朗读，像真人老师耐心讲题，语调有起伏，不要机械平铺。', ttsSpeed: '0.95' },
+    'doubao-like': { ttsUrl: '', ttsKey: '', ttsModel: 'gpt-4o-mini-tts', ttsVoice: 'coral', ttsInstructions: '像豆包一样自然亲切地聊天：语气轻松、带点笑意，句尾自然上扬，遇到数字和关键步骤轻轻停顿，语速稍慢；不要播音腔，不要机械平铺，不要像念稿。', ttsSpeed: '0.95' },
+    'sf-doubao': { ttsUrl: 'https://api.siliconflow.cn/v1', ttsKey: '', ttsModel: 'FunAudioLLM/CosyVoice2-0.5B', ttsVoice: 'FunAudioLLM/CosyVoice2-0.5B:diana', ttsInstructions: '', ttsSpeed: '0.95' }
   };
   const VOICE_FIELDS = { ttsUrl: 'ai-tts-url', ttsKey: 'ai-tts-key', ttsModel: 'ai-tts-model', ttsVoice: 'ai-tts-voice', ttsInstructions: 'ai-tts-instructions', ttsSpeed: 'ai-tts-speed' };
   function hasVoiceCfg(c) { return !!(c && (c.ttsVoice || c.ttsUrl || c.ttsKey || c.ttsModel || c.ttsInstructions)); }
@@ -452,7 +454,7 @@
       + '<label class="ai-field">接口地址<input id="ai-url" type="text" placeholder="https://api.openai.com/v1/chat/completions"></label>'
       + '<label class="ai-field">模型名称<input id="ai-model" type="text" placeholder="gpt-4o-mini"></label>'
       + '<label class="ai-field">API Key<input id="ai-key" type="password" placeholder="sk-..."></label>'
-      + '<p class="intro" style="margin-top:12px;">🦊 小狐狸答疑语音（可选，仅答疑用）：换成<b>中文神经网络音色</b>才会接近真人；默认 OpenAI 的 nova/coral 是针对英语优化的，读中文会有机器腔。选一个方案自动填好，再点答疑抽屉里的「🔈 试听」听效果。绘本跟读不受影响。</p>'
+      + '<p class="intro" style="margin-top:12px;">🦊 小狐狸答疑语音（可选，仅答疑用）：换成<b>中文神经网络音色</b>才会接近真人；默认 OpenAI 的 nova/coral 是针对英语优化的，读中文会有机器腔。想要<b>豆包那种自然聊天感</b>，选下面「豆包感」方案：讲解会自动变成短句口语、带语气词，音色也带上轻松亲切的语气描述。选好点答疑抽屉里的「🔈 试听」听效果。绘本跟读不受影响。</p>'
       + '<label class="ai-field">🎙 音色方案（一键填充）<select id="ai-voice-preset">'
       + '<option value="">— 自定义 / 保持不变 —</option>'
       + '<option value="sf-claire">硅基流动 · 温柔女声 claire（推荐，中文最自然）</option>'
@@ -463,6 +465,8 @@
       + '<option value="edge-xiaoyi">微软晓伊 XiaoyiNeural（年轻活泼，需自建代理）</option>'
       + '<option value="edge-yunxi">微软云希 YunxiNeural（自然男声，需自建代理）</option>'
       + '<option value="openai">OpenAI gpt-4o-mini-tts · coral（英文音色，中文一般）</option>'
+      + '<option value="doubao-like">豆包感 · 自然聊天语气（gpt-4o-mini-tts，需服务支持 /audio/speech）</option>'
+      + '<option value="sf-doubao">豆包感 · 活泼童声（硅基流动 diana，国内直连）</option>'
       + '</select></label>'
       + '<p class="intro" style="margin-top:8px;line-height:1.8;color:#a05a00;">⚠️ 如果你电脑里装了中文语音包（比如「婷婷」），旧版会<b>永远用它</b>、忽略上面选的音色方案。用下面「朗读音色来源」明确指定用在线音色还是本机音色。</p>'
       + '<label class="ai-field">🔈 朗读音色来源<select id="ai-tts-prefer">'
@@ -4933,7 +4937,7 @@ function reciteBodyHTML(cfg) {
   }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-26 v67 拍题接入小狐狸流式语音讲解，试卷照片可一键讲题'
+  var BUILD_TAG = '2026-12-26 v68 拍题可框选题目、图片放大查看、豆包感自然语音'
   window.__BUILD_TAG = BUILD_TAG;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====

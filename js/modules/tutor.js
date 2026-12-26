@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=67';
+  var FACE = './assets/fox-teacher.png?v=68';
   var FOCUS_SEC = 45 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -413,13 +413,13 @@
         var tc = ttsCfg();
         state.ttsMode = 'online';
         setStatus('🔈 正在试听「' + tc.voice + '」（' + ttsUrl(tc.url) + '）');
-        onlineSpeak('你好，我是小狐狸老师。这一步我们先看清题目要问什么，再一步一步来。', function (good, err) {
+        onlineSpeak('嗨，我是小狐狸老师～ 别急，咱们先把题目看清楚，再一步一步来，好不好？', function (good, err) {
           setStatus(good ? '✅ 这个音色正常，讲题时会用它朗读' : '⚠️ 在线语音失败（' + err + '）：' + failHint(err));
           if (!good) { state.ttsMode = ''; state.ttsBroken = false; }
         });
         return;
       }
-      state.queue.push('你好，我是小狐狸老师，现在给你讲这道题。');
+      state.queue.push('嗨，我是小狐狸老师，咱们慢慢把这道题捋一遍～');
       setStatus('🔈 正在试听本机音色：' + (zh ? (zh.name || zh.lang) : (any ? (any.name || any.lang) : '系统默认')));
       speakNext();
       if (!zh && !any && !ttsAvailable()) setStatus('⚠️ 本机没有任何语音包且未配置接口：请在系统里安装中文语音包，或在 ⚙️ 接口设置里填支持 /audio/speech 的服务');
@@ -441,20 +441,17 @@
       if (!f || state.busy) return;
       setStatus('正在整理题目照片…');
       compressPhoto(f).then(function (url) {
-        state.photo = url;
-        state.ctx = null;
-        renderCtx(null);
-        renderPhoto();
-        var box = document.getElementById('tu-msgs');
-        if (box) box.innerHTML = '';
-        state.messages = [{ role: 'system', content: SYS_TUTOR + PHOTO_SYS }];
-        addMsg('sys', '🦊 收到题目照片，开始看图流式语音讲解…');
-        setStatus('正在看图流式生成并逐句朗读…');
-        ask('这道题我不会，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。', false);
+        setStatus('照片已就绪，框出要讲的那一题');
+        openCrop(url);
       }).catch(function (err) {
         setStatus('题目照片读取失败：' + ((err && err.message) || err));
         tuToast('照片读取失败，换一张试试');
       });
+    });
+    /* 照片条缩略图 / 提问气泡里的题目图，点一下放大看 */
+    d.addEventListener('click', function (e) {
+      var im = e.target.closest ? e.target.closest('.tu-photo-bar img, .tu-me-photo') : null;
+      if (im && im.src) openZoom(im.src);
     });
     renderPhoto();
     function send() {
@@ -609,8 +606,8 @@
   }
 
   /* 拍题模式：本次请求会额外带一张题目照片，历史里只留文字，避免每轮都重发大图 */
-  var PHOTO_SYS = '\n用户上传了一张题目照片。请先看清照片里的题干与选项，再按「思路 → 关键步骤 → 最容易错的一个点」讲；' +
-    '后续追问都围绕这张照片上的题目，不要换题，也不要每次重复同一段讲解。只输出讲解正文。';
+  var PHOTO_SYS = '\n用户上传了一张题目照片（可能是框选出来的某一道题）。请先看清照片里的题干与选项，再按「思路 → 关键步骤 → 最容易错的一个点」讲；' +
+    '讲的时候像豆包聊天一样自然、别念稿。后续追问都围绕这张照片上的题目，不要换题，也不要每次重复同一段讲解。只输出讲解正文。';
   function renderPhoto() {
     var bar = document.getElementById('tu-photo-bar');
     if (bar) {
@@ -650,6 +647,160 @@
       fr.readAsDataURL(file);
     });
   }
+  function startPhotoExplain(url, question) {
+    state.photo = url;
+    state.ctx = null;
+    renderCtx(null);
+    renderPhoto();
+    document.getElementById('tutor-drawer').classList.add('show');
+    var box = document.getElementById('tu-msgs');
+    box.innerHTML = '';
+    state.messages = [{ role: 'system', content: SYS_TUTOR + PHOTO_SYS }];
+    addMsg('sys', '🦊 收到题目照片，开始看图流式语音讲解…');
+    setStatus('正在看图流式生成并逐句朗读…');
+    ask(question || '这道题我不会，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。', false);
+  }
+
+  /* ===== 框选：拍下整页后拖框圈出要讲的那一题 ===== */
+  var cropSrc = '', cropDrag = null;
+  function ensureCropUI() {
+    if (document.getElementById('tu-crop-layer')) return;
+    var l = document.createElement('div');
+    l.className = 'tu-crop-layer'; l.id = 'tu-crop-layer';
+    l.innerHTML = '<div class="tu-crop-panel">' +
+      '<div class="tu-crop-head"><div><b>框出要讲的那一题</b><span>拖一拖框住题目，识别更准；也可以直接用整张</span></div>' +
+      '<button type="button" data-crop="close">✕</button></div>' +
+      '<div class="tu-crop-stage-wrap"><div class="tu-crop-stage" id="tu-crop-stage">' +
+      '<img id="tu-crop-img" alt="待框选的题目照片"><div class="tu-crop-box" id="tu-crop-box"></div></div></div>' +
+      '<div class="tu-crop-actions">' +
+      '<button type="button" data-crop="zoom">放大看原图</button>' +
+      '<button type="button" data-crop="full">用整张</button>' +
+      '<button type="button" data-crop="retake">重拍</button>' +
+      '<button type="button" class="primary" data-crop="ok">识别这一题</button></div></div>';
+    document.body.appendChild(l);
+    var stage = l.querySelector('#tu-crop-stage'), box = l.querySelector('#tu-crop-box');
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+    function setBox(x0, y0, x1, y1) {
+      var r = stage.getBoundingClientRect();
+      var x = clamp(Math.min(x0, x1), 0, r.width), y = clamp(Math.min(y0, y1), 0, r.height);
+      var w = clamp(Math.abs(x1 - x0), 0, r.width - x), h = clamp(Math.abs(y1 - y0), 0, r.height - y);
+      box.style.left = x + 'px'; box.style.top = y + 'px';
+      box.style.width = Math.max(12, w) + 'px'; box.style.height = Math.max(12, h) + 'px';
+      box.style.display = 'block';
+    }
+    function pt(e) {
+      var r = stage.getBoundingClientRect();
+      return { x: clamp(e.clientX - r.left, 0, r.width), y: clamp(e.clientY - r.top, 0, r.height) };
+    }
+    stage.addEventListener('pointerdown', function (e) {
+      if (e.button === 2) return;
+      var p = pt(e);
+      cropDrag = { x0: p.x, y0: p.y };
+      setBox(p.x, p.y, p.x, p.y);
+      try { stage.setPointerCapture(e.pointerId); } catch (er) {}
+      e.preventDefault();
+    });
+    stage.addEventListener('pointermove', function (e) {
+      if (!cropDrag) return;
+      var p = pt(e);
+      setBox(cropDrag.x0, cropDrag.y0, p.x, p.y);
+      e.preventDefault();
+    });
+    function endDrag(e) {
+      if (!cropDrag) return;
+      var p = pt(e);
+      setBox(cropDrag.x0, cropDrag.y0, p.x, p.y);
+      cropDrag = null;
+      try { stage.releasePointerCapture(e.pointerId); } catch (er) {}
+    }
+    stage.addEventListener('pointerup', endDrag);
+    stage.addEventListener('pointercancel', endDrag);
+    l.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-crop]') : null;
+      if (b) { doCropAction(b.getAttribute('data-crop')); return; }
+      if (e.target === l) closeCrop();
+    });
+  }
+  function doCropAction(a) {
+    if (a === 'close') { closeCrop(); return; }
+    if (a === 'zoom') { openZoom(cropSrc); return; }
+    if (a === 'retake') {
+      closeCrop();
+      var f = document.getElementById('tu-photo-file');
+      if (f) { f.value = ''; f.click(); }
+      return;
+    }
+    if (a === 'full') { var full = cropSrc; closeCrop(); startPhotoExplain(full); return; }
+    if (a === 'ok') {
+      var cropped = cropToDataUrl();
+      closeCrop();
+      startPhotoExplain(cropped || cropSrc);
+    }
+  }
+  function cropToDataUrl() {
+    var im = document.getElementById('tu-crop-img');
+    var stage = document.getElementById('tu-crop-stage');
+    var box = document.getElementById('tu-crop-box');
+    if (!im || !im.naturalWidth || !stage || !box || box.style.display === 'none') return '';
+    var r = stage.getBoundingClientRect(), b = box.getBoundingClientRect();
+    var sx = im.naturalWidth / r.width, sy = im.naturalHeight / r.height;
+    var x = (b.left - r.left) * sx, y = (b.top - r.top) * sy;
+    var w = b.width * sx, h = b.height * sy;
+    if (w < 8 || h < 8) return '';
+    var scale = Math.min(3, 1280 / Math.max(1, w));
+    var cv = document.createElement('canvas');
+    cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
+    var g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(im, x, y, w, h, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/jpeg', 0.9);
+  }
+  function openCrop(src) {
+    ensureCropUI();
+    cropSrc = src;
+    var l = document.getElementById('tu-crop-layer');
+    var im = document.getElementById('tu-crop-img');
+    var stage = document.getElementById('tu-crop-stage');
+    var box = document.getElementById('tu-crop-box');
+    box.style.display = 'none';
+    l.classList.add('show');
+    im.onload = function () {
+      var r = stage.getBoundingClientRect();
+      var w = r.width * .86, h = Math.min(r.height * .5, r.height - 10);
+      box.style.left = ((r.width - w) / 2) + 'px';
+      box.style.top = ((r.height - h) / 2) + 'px';
+      box.style.width = w + 'px'; box.style.height = h + 'px';
+      box.style.display = 'block';
+    };
+    im.src = src;
+    if (im.complete && im.naturalWidth) setTimeout(function () { if (im.onload) im.onload(); }, 0);
+  }
+  function closeCrop() { var l = document.getElementById('tu-crop-layer'); if (l) l.classList.remove('show'); cropDrag = null; }
+
+  /* ===== 放大查看题目图片 ===== */
+  function ensureZoomUI() {
+    if (document.getElementById('tu-zoom-layer')) return;
+    var l = document.createElement('div');
+    l.className = 'tu-zoom-layer'; l.id = 'tu-zoom-layer';
+    l.innerHTML = '<button type="button" class="tu-zoom-close">✕ 关闭</button>' +
+      '<img id="tu-zoom-img" alt="题目照片大图">' +
+      '<div class="tu-zoom-tip">点一下图片可以再放大，再点还原</div>';
+    document.body.appendChild(l);
+    l.addEventListener('click', function (e) {
+      var im = l.querySelector('#tu-zoom-img');
+      if (e.target === im) { im.classList.toggle('big'); return; }
+      closeZoom();
+    });
+  }
+  function openZoom(src) {
+    ensureZoomUI();
+    var l = document.getElementById('tu-zoom-layer');
+    var im = document.getElementById('tu-zoom-img');
+    im.classList.remove('big'); im.src = src || '';
+    l.classList.add('show');
+  }
+  function closeZoom() { var l = document.getElementById('tu-zoom-layer'); if (l) l.classList.remove('show'); }
+
   function setStatus(s) { var el = document.getElementById('tu-status'); if (el) el.textContent = s; }
   function addMsg(role, text, raw) {
     var box = document.getElementById('tu-msgs');
@@ -748,10 +899,11 @@
     return full.trim();
   }
 
-  var SYS_TUTOR = '你是「小狐狸老师」，给初中生用口语化中文讲题。必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
+  var SYS_TUTOR = '你是「小狐狸老师」，给初中生讲题，语气要像豆包一样自然亲切地聊天：短句、口语、有节奏，可以用「你看」「别急」「对啦」这类语气词，别用书面语、播音腔，也别像念稿。' +
+    '必须严格针对【用户最新一次提问】作答，不要每次重复同一段讲解：' +
     '要「慢一点」就把步骤拆得更细并放慢节奏；要「简单例子」就换一个全新的生活化例子；要「同类题」就只出一道同类题且先不给答案；' +
     '要「容易错在哪」就只讲一个最容易错的点；要「再讲一遍」才复述思路。' +
-    '用 3~6 句短句，不要寒暄，不要 Markdown 标题，不要 LaTeX，分数写成 1/3；回答只输出讲解正文。';
+    '每句 8~20 字，一共 3~6 句，用自然标点让朗读有停顿；不要寒暄，不要 Markdown 标题，不要 LaTeX，分数写成 1/3；回答只输出讲解正文。';
 
   function buildContextBlock(ctx) {
     if (!ctx || !ctx.q) return '';
@@ -898,16 +1050,7 @@
       ensureUI();
       if (!dataUrl) { Tutor.open(); return; }
       if (state.busy) { try { state.abort && state.abort.abort(); } catch (e) {} }
-      state.photo = dataUrl;
-      state.ctx = null;
-      renderCtx(null);
-      renderPhoto();
-      document.getElementById('tutor-drawer').classList.add('show');
-      var box = document.getElementById('tu-msgs');
-      box.innerHTML = '';
-      state.messages = [{ role: 'system', content: SYS_TUTOR + PHOTO_SYS }];
-      addMsg('sys', '🦊 收到题目照片，开始看图流式语音讲解…');
-      ask(question || '这道题我不会，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。', false);
+      startPhotoExplain(dataUrl, question);
     },
     close: closeDrawer,
     startFocus: function (poolKey) { startFocus(poolKey); }
