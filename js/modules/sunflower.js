@@ -21,10 +21,11 @@
     if (!petals) return;
     var mods = [{ id: 'dashboard', icon: '🏠', title: '首页', act: "showPage('dashboard')" }].concat(curModules());
     var n = mods.length || 1;
-    var radius = n <= 6 ? 92 : (n <= 9 ? 108 : 122);
+    /* 只向左上方展开成扇形，避免花瓣被屏幕右侧和底部裁掉 */
+    var radius = n <= 6 ? 230 : (n <= 9 ? 250 : 270);
     var html = '';
     mods.forEach(function (m, i) {
-      var angle = (-90 + (360 / n) * i) * Math.PI / 180;
+      var angle = (n === 1 ? 225 : 180 + (90 / (n - 1)) * i) * Math.PI / 180;
       var tx = Math.cos(angle) * radius;
       var ty = Math.sin(angle) * radius;
       var safeAct = String(m.act || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");

@@ -1780,3 +1780,17 @@ body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width
     .mult-tri-table .mh { padding: 3px 0; font-size: 10px; }
     .mult-wallpaper-scene { min-width: 720px; }
   }
+
+/* 美工：内容页主按钮使用当前孩子的强调色，不再用粉紫渐变 */
+.primary-btn, .mod-toolbar .primary-btn, .task-btn.primary, .controls button.primary, .modal-foot button.primary, #wb-print-back {
+  background: #58cc02;
+  border-color: transparent;
+  color: #fff;
+}
+body.theme-shawn .primary-btn, body.theme-shawn .task-btn.primary, body.theme-shawn .controls button.primary,
+body.theme-shawn .modal-foot button.primary, body.theme-shawn #wb-print-back {
+  background: #1cb0f6;
+  border-color: transparent;
+  color: #fff;
+}
+.calc-item .add-wrong { font-size: 12px; min-height: 44px; padding: 8px 12px; }

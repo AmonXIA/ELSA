@@ -288,3 +288,12 @@
   .tf-q { font-size: 18px; }
   .tf-title { font-size: 17px; }
 }
+
+/* 美工：小狐狸按钮移到太阳花左侧，避免被压住 */
+#tutor-fab { right: 96px; }
+@media (max-width: 640px) {
+  #tutor-fab { right: 88px; }
+}
+.tu-chips { flex-wrap: wrap; overflow-x: visible; }
+.tu-chips button, .tu-voicebar button, .tu-head-btn { min-height: 44px; min-width: 44px; }
+.tu-msg .tu-badge { font-size: 12px; }
