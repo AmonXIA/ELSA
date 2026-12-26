@@ -116,7 +116,9 @@ body.ux-shawn .hd-cam { background: #e9f2fc; border-color: #aecdee; }
   aspect-ratio: 1 / 1; animation: hdGrow .7s cubic-bezier(.2,1.4,.4,1) both;
 }
 .hd-flower > svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.hd-flower .hd-petal { stroke: #e6b043; stroke-width: 2.5; stroke-linejoin: round; }
+.hd-flower { --hd-petal-line: #e6b043; }
+.hd-flower.hd-flower-blue { --hd-petal-line: #7fb0dd; }
+.hd-flower .hd-petal { stroke: var(--hd-petal-line); stroke-width: 2.5; stroke-linejoin: round; }
 .hd-flower .hd-petal:nth-child(even) { fill: url(#hdPetal2); }
 .hd-petal-label {
   position: absolute; transform: translate(-50%, -50%); z-index: 2;
@@ -132,6 +134,26 @@ body.ux-shawn .hd-cam { background: #e9f2fc; border-color: #aecdee; }
   font-size: 15px; font-weight: 900; color: #fff4dd; letter-spacing: 2px;
   text-shadow: 0 2px 3px rgba(80,45,15,.55); pointer-events: none; z-index: 2;
 }
+body.ux-shawn .hd-petal-label { color: #2f5378; text-shadow: 0 1px 0 rgba(255,255,255,.75); }
+body.ux-shawn .hd-petal-label:hover { color: #2c6ba3; }
+body.ux-shawn .hd-flower-core { letter-spacing: 1px; }
+
+/* 花盘外圈「种子」：其余全部模块与常用功能也走向日葵菜单 */
+.hd-flower-seeds {
+  position: relative; z-index: 6; display: flex; flex-wrap: wrap; justify-content: center;
+  gap: 7px; max-width: 570px; margin: -22px auto 14px;
+}
+.hd-seed {
+  border: 2px dashed #e3c894; background: #fffaf0; color: #7b6037;
+  border-radius: 999px; padding: 5px 12px; cursor: pointer;
+  font-family: inherit; font-size: 13px; font-weight: 800; white-space: nowrap;
+  box-shadow: 0 3px 0 rgba(200,165,105,.28);
+  transition: transform .18s, box-shadow .18s, filter .18s;
+}
+.hd-seed:hover { transform: translateY(-3px) rotate(-2deg); filter: saturate(1.2); box-shadow: 0 6px 0 rgba(200,165,105,.3); }
+.hd-seed:active { transform: translateY(1px); box-shadow: 0 1px 0 rgba(200,165,105,.28); }
+body.ux-shawn .hd-seed { border-color: #b6d5ef; background: #f3faff; color: #3f6a94; box-shadow: 0 3px 0 rgba(120,170,215,.28); }
+.ux-backbar button.hd-mini-flower { background: #ffd45e; border-color: #e6bb54; color: #4b381b; box-shadow: 0 3px 0 #d1a13a; }
 
 /* ===== S 形棋盘闯关路径 ===== */
 .hd-trail {
