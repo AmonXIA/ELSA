@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=94';
+  var FACE = './assets/fox-teacher.png?v=95';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -690,7 +690,7 @@
   }
   function relocateOverlays() {
     var root = overlayRoot();
-    ['tu-crop-layer', 'tu-zoom-layer'].forEach(function (id) {
+    ['tu-crop-layer', 'tu-zoom-layer', 'tu-org-layer'].forEach(function (id) {
       var l = document.getElementById(id);
       if (l && l.parentNode !== root) root.appendChild(l);
     });
@@ -816,13 +816,19 @@
         bar.innerHTML = '<div class="tu-photo-stage"><img src="' + state.photo + '" alt="题目照片"></div>' +
           '<span>📷 正在看这张题目照片 · 点图片可放大 · 可以继续打字或语音追问</span>' +
           '<em class="tu-split-tip">↔ 拖中间分隔条可调整左右比例（双击还原）</em>' +
-          '<button type="button" id="tu-photo-clear">移除</button>';
+          '<div class="tu-photo-acts">' +
+            '<button type="button" class="primary" id="tu-photo-organize" title="把照片里的题整理成清晰文字，核对后加入错题本">📝 整理成题目 · 加错题本</button>' +
+            '<button type="button" id="tu-photo-clear">移除</button>' +
+          '</div>';
         var c = bar.querySelector('#tu-photo-clear');
         if (c) c.addEventListener('click', function () {
           state.photo = null;
+          closeOrg();
           renderPhoto();
           setFull(false);          /* 离开识图答疑就回到侧边抽屉 */
         });
+        var o = bar.querySelector('#tu-photo-organize');
+        if (o) o.addEventListener('click', openOrg);
       } else { bar.style.display = 'none'; bar.innerHTML = ''; }
     }
     var b = document.getElementById('tu-photo');
@@ -868,6 +874,187 @@
     addMsg('sys', '🦊 收到题目照片，开始看图流式语音讲解…');
     setStatus('正在看图流式生成并逐句朗读…');
     ask(question || '这道题我不会，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。', false);
+  }
+
+  /* ===== 拍题整理：把照片里的题转成清晰文字，核对后加入错题本 =====
+     与小狐狸的流式讲解共用同一份 ⚙️ 接口设置 / 视觉模型，但独立走一次非流式 JSON 请求，
+     不占用 state.busy、不打断正在进行的语音讲解；识别不出来也能手工补写题干。 */
+  var ORG_SUBJECTS = [
+    ['math', '数学'], ['eng', '英语'], ['chin', '语文'], ['df', '道法'],
+    ['ls', '历史'], ['dl', '地理'], ['sw', '生物'], ['other', '其它']
+  ];
+  var orgBusy = false, orgAbort = null;
+
+  function orgStatus(msg, bad) {
+    var s = document.getElementById('tu-org-status');
+    if (!s) return;
+    s.textContent = msg;
+    s.classList.toggle('bad', !!bad);
+  }
+  function orgField(id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; }
+  function setOrgField(id, v) { var e = document.getElementById(id); if (e) e.value = v == null ? '' : String(v); }
+
+  function ensureOrgUI() {
+    var l = document.getElementById('tu-org-layer');
+    if (l) return l;
+    l = document.createElement('div');
+    l.className = 'tu-org-layer'; l.id = 'tu-org-layer';
+    l.innerHTML = '<div class="tu-org-panel">' +
+      '<div class="tu-org-head"><div><b>📝 把照片里的题整理成清晰题目</b>' +
+        '<span>小狐狸先把图片转成文字，核对 / 改一改，再收进错题本</span></div>' +
+        '<button type="button" data-org="close">✕</button></div>' +
+      '<div class="tu-org-body">' +
+        '<div class="tu-org-pic"><img id="tu-org-img" alt="刚拍的题目照片"><span>就是这张题图</span></div>' +
+        '<div class="tu-org-fields">' +
+          '<label>题干（整理后的清晰文字）<textarea id="tu-org-q" rows="4" placeholder="例如：已知 ∠AOB=90°，OC 在 ∠AOB 内部且 ∠AOC=35°，求 ∠BOC 的度数。"></textarea></label>' +
+          '<div class="tu-org-grid">' +
+            '<label>正确答案<input id="tu-org-a" type="text" placeholder="例如：55°"></label>' +
+            '<label>知识点<input id="tu-org-topic" type="text" placeholder="例如：角的和差"></label>' +
+            '<label>科目<select id="tu-org-subject">' +
+              ORG_SUBJECTS.map(function (s) { return '<option value="' + s[0] + '">' + s[1] + '</option>'; }).join('') +
+            '</select></label>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="tu-org-status" id="tu-org-status">正在读图…</div>' +
+      '<div class="tu-org-actions">' +
+        '<button type="button" data-org="again">🦊 重新整理</button>' +
+        '<button type="button" data-org="add" class="primary">＋ 加入错题本</button>' +
+        '<button type="button" data-org="close">关闭</button>' +
+      '</div></div>';
+    overlayRoot().appendChild(l);
+    l.addEventListener('click', function (e) {
+      if (e.target === l) { closeOrg(); return; }
+      var b = e.target.closest ? e.target.closest('[data-org]') : null;
+      if (!b) return;
+      var a = b.getAttribute('data-org');
+      if (a === 'close') closeOrg();
+      if (a === 'again') organizePhoto();
+      if (a === 'add') orgAddToWrongBook();
+    });
+    return l;
+  }
+  function openOrg() {
+    if (state.busy) { tuToast('正在讲题，等这一轮结束再整理题目'); return; }
+    if (!state.photo) { tuToast('先拍一张题目照片，再整理成题目'); return; }
+    var l = ensureOrgUI();
+    var im = l.querySelector('#tu-org-img');
+    if (im) im.src = state.photo;
+    l.classList.add('show');
+    organizePhoto();
+  }
+  function closeOrg() {
+    var l = document.getElementById('tu-org-layer');
+    if (l) l.classList.remove('show');
+    if (orgAbort) { try { orgAbort.abort(); } catch (e) {} orgAbort = null; }
+    orgBusy = false;
+  }
+  function orgAddToWrongBook() {
+    var q = orgField('tu-org-q');
+    if (!q) { orgStatus('题干还没填：可以让小狐狸重新整理，也可以自己照着照片打一遍。', true); tuToast('先填好题干再加错题本'); return; }
+    if (typeof window.addWrongItems !== 'function') { orgStatus('错题本接口不可用，请刷新页面再试。', true); return; }
+    var n = window.addWrongItems([{
+      q: q, answer: orgField('tu-org-a'), topic: orgField('tu-org-topic') || '小狐狸拍题',
+      subject: orgField('tu-org-subject') || 'other'
+    }], false);
+    if (n) { closeOrg(); setStatus('已加入错题本，可以继续问小狐狸这道题～'); }
+    else orgStatus('这道题已经在错题本里了，不用重复添加。', true);
+  }
+  /* 兼容模型偶尔带 Markdown 代码块 / 前后废话 / 返回单元素数组 */
+  function parseOrgJson(text) {
+    var t = String(text || '').replace(/```(?:json)?/gi, '').trim();
+    var tries = [];
+    var a = t.indexOf('{'), b = t.lastIndexOf('}');
+    if (a >= 0 && b > a) tries.push(t.slice(a, b + 1));
+    var c = t.indexOf('['), d = t.lastIndexOf(']');
+    if (c >= 0 && d > c) tries.push(t.slice(c, d + 1));
+    tries.push(t);
+    for (var i = 0; i < tries.length; i++) {
+      try {
+        var v = JSON.parse(tries[i]);
+        if (Array.isArray(v)) v = v[0];
+        if (v && typeof v === 'object') return v;
+      } catch (e) {}
+    }
+    return null;
+  }
+  async function organizePhoto() {
+    if (orgBusy) return;
+    if (!state.photo) { orgStatus('没有题目照片，先点「拍题」上传一张。', true); return; }
+    var c = cfg();
+    if (!c.key) {
+      try { if (typeof window.openAiSettings === 'function') window.openAiSettings(); } catch (e) {}
+      orgStatus('没读到接口配置：先在 ⚙️ 接口设置里填好接口地址与 API Key；也可以直接照着照片手打题干，不影响加错题本。', true);
+      return;
+    }
+    orgBusy = true;
+    var btn = document.querySelector('#tu-org-layer [data-org="again"]');
+    if (btn) btn.disabled = true;
+    orgStatus('🦊 正在把照片里的题读成清晰文字，稍等几秒…');
+    var ctrl = new AbortController(); orgAbort = ctrl;
+    var prompt = '请把照片里的这一道题整理成清晰的文字题目。要求：' +
+      'q＝忠实照抄并规整题干，保留全部条件、数据和图形信息；有选项就逐条写进题干；' +
+      '算式用 ∠ ° = − × ÷ ² 等 Unicode 符号，分数写 3/4，不要用 LaTeX、# 号、Markdown、emoji；' +
+      '不要加题号、不要加自己的讲解。answer＝这题的正确答案（简明）。' +
+      'topic＝对应知识点（如：移项变号 / 角的和差 / 一般过去时）。' +
+      'subject＝只能从 math/eng/chin/df/ls/dl/sw/other 中选一个。' +
+      '只输出一个 JSON 对象：{"q":"","answer":"","topic":"","subject":""}，不要解释文字、不要 Markdown 代码块。' +
+      '如果照片里没有可辨认的题目，输出 {"q":""}。';
+    var msgs = [
+      { role: 'system', content: '你是严谨的题目整理助手，只负责把图片里的题目转成结构化 JSON，不解题、不输出任何其它内容。' },
+      { role: 'user', content: [
+        { type: 'text', text: prompt },
+        { type: 'image_url', image_url: { url: state.photo } }
+      ] }
+    ];
+    /* 硅基流动不认 enable_thinking，带了直接 400；其余服务保留以关掉思考输出 */
+    var withThinking = !/siliconflow/i.test(String(c.url || ''));
+    var mkBody = function (wt) {
+      var b = { model: c.model || 'Qwen/Qwen3-VL-32B-Instruct', temperature: 0.2, max_tokens: 700, messages: msgs };
+      if (wt) { b.enable_thinking = false; b.thinking = { type: 'disabled' }; }
+      return b;
+    };
+    var post = function (body) {
+      return fetch(endpoint(c.url), {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
+        body: JSON.stringify(body)
+      });
+    };
+    try {
+      var res, rawErr = '';
+      try { res = await post(mkBody(withThinking)); }
+      catch (e) { throw new Error('连不上接口（' + (e && e.name ? e.name : 'network') + '）。检查网络、接口地址，或服务是否允许网页直连（CORS）。'); }
+      if (!res.ok) rawErr = await res.text().catch(function () { return ''; });
+      if (!res.ok && res.status === 400 && /enable_thinking|does not support parameter|"thinking"/i.test(rawErr)) {
+        res = await post(mkBody(false)); rawErr = '';
+        if (!res.ok) rawErr = await res.text().catch(function () { return ''; });
+      }
+      if (!res.ok) {
+        if (res.status === 402 || /balance is insufficient/i.test(rawErr)) throw new Error('账户余额不足（HTTP 402），到 cloud.siliconflow.cn 充值后再试');
+        if (res.status === 400 && /image|vision|multimodal|不支持图片/i.test(rawErr)) throw new Error('当前模型不支持看图片，请在 ⚙️ 接口设置里换成视觉模型');
+        throw new Error('接口返回 HTTP ' + res.status + '：' + rawErr.slice(0, 180));
+      }
+      var j = await res.json();
+      var text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+      var v = parseOrgJson(text);
+      if (!v || !String(v.q || '').trim()) {
+        orgStatus('没读出清晰的题目（也可能模型没按 JSON 返回）。可以点「重新整理」再试，或直接照着照片手打题干后加入错题本。', true);
+        return;
+      }
+      setOrgField('tu-org-q', String(v.q).trim());
+      setOrgField('tu-org-a', v.answer || '');
+      setOrgField('tu-org-topic', v.topic || '');
+      var sub = String(v.subject || '').toLowerCase();
+      if (ORG_SUBJECTS.some(function (s) { return s[0] === sub; })) setOrgField('tu-org-subject', sub);
+      orgStatus('🦊 整理好啦：核对一下题干、正确答案和科目（都可以改），再点「加入错题本」。');
+    } catch (e) {
+      var msg = (e && e.message) ? String(e.message) : String(e);
+      if (!/abort/i.test(msg)) orgStatus('整理失败：' + msg + '。可以直接照着照片手打题干，不影响加错题本。', true);
+    } finally {
+      orgBusy = false; orgAbort = null;
+      if (btn) btn.disabled = false;
+    }
   }
 
   /* ===== 框选：拍下整页后拖框圈出要讲的那一题 ===== */
@@ -1351,6 +1538,7 @@
   };
   function closeDrawer() {
     var d = document.getElementById('tutor-drawer');
+    closeOrg();
     setFull(false);
     if (d) d.classList.remove('show');
     stopSpeech();

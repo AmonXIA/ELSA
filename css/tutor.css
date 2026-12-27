@@ -161,6 +161,9 @@
   border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
 }
 .tu-photo-bar button:active { transform: translateY(2px); }
+.tu-photo-acts { display: flex; flex: none; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.tu-photo-bar button.primary { background: #f0932b; border-color: #c9761c; color: #fff; }
+.tu-photo-bar button:disabled { opacity: .55; cursor: default; }
 .tu-inputbar .tu-cam {
   flex: none; padding: 0 12px; font-size: 13px; white-space: nowrap;
   background: var(--tu-blue-soft); color: var(--tu-blue-dark);
@@ -474,4 +477,49 @@ body.tu-splitting * { cursor: col-resize !important; }
   .tf-card, .tf-summary { padding: 16px; }
   .tf-q { font-size: 18px; }
   .tf-title { font-size: 17px; }
+}
+
+/* ===== 拍题整理成清晰题目 → 加入错题本 ===== */
+.tu-org-layer { position: fixed; inset: 0; z-index: 1300; display: none; align-items: center; justify-content: center; padding: 18px; background: rgba(60,45,25,.6); }
+.tu-org-layer.show { display: flex; }
+.tu-org-panel {
+  width: min(760px, 96vw); max-height: 94vh; display: flex; flex-direction: column;
+  background: #fffdf5; border: 3px solid #e8c96a; border-radius: 22px;
+  box-shadow: 0 10px 0 #d8b45a, 0 20px 40px rgba(0,0,0,.25); overflow: hidden;
+}
+.tu-org-head { display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 2px dashed #ecd9a6; }
+.tu-org-head > div { flex: 1; }
+.tu-org-head b { font-size: 16px; color: #7a5a20; }
+.tu-org-head span { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #9a8050; }
+.tu-org-head button {
+  border: 2px solid #e6cf98; background: #fff; color: #8a6a24; border-radius: 999px;
+  padding: 6px 14px; font-size: 14px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #e6cf98;
+}
+.tu-org-body { flex: 1; min-height: 0; overflow: auto; display: flex; gap: 16px; padding: 16px 18px; }
+.tu-org-pic { flex: 0 0 180px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.tu-org-pic img { width: 100%; max-height: 260px; object-fit: contain; border: 2px solid #e6cfa4; border-radius: 14px; background: #fff; }
+.tu-org-pic span { font-size: 11.5px; font-weight: 800; color: #9b8567; }
+.tu-org-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.tu-org-fields label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 800; color: #8a6a24; }
+.tu-org-fields textarea, .tu-org-fields input, .tu-org-fields select {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; border: 2px solid #ecd9a6; border-radius: 12px;
+  background: #fff; color: #5f4b3a; font-family: inherit; font-size: 13.5px; font-weight: 700; line-height: 1.6; resize: vertical;
+}
+.tu-org-fields textarea:focus, .tu-org-fields input:focus, .tu-org-fields select:focus { outline: none; border-color: #f0932b; }
+.tu-org-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.tu-org-status { margin: 0 18px; padding: 9px 13px; border-radius: 12px; background: #f3f8ee; border: 2px dashed #cfe3b8; color: #567244; font-size: 12.5px; font-weight: 800; line-height: 1.6; }
+.tu-org-status.bad { background: #fff2f0; border-color: #f3c2b8; color: #a4513f; }
+.tu-org-actions { display: flex; gap: 9px; flex-wrap: wrap; padding: 12px 18px 18px; }
+.tu-org-actions button {
+  border: 2px solid #e6cf98; background: #fff; color: #8a6a24; border-radius: 999px;
+  padding: 8px 16px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #e6cf98;
+}
+.tu-org-actions button:active { transform: translateY(2px); box-shadow: none; }
+.tu-org-actions button.primary { background: #f0932b; color: #fff; border-color: #c9761c; box-shadow: 0 4px 0 #c9761c; }
+.tu-org-actions button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 640px) {
+  .tu-org-body { flex-direction: column; }
+  .tu-org-pic { flex: none; flex-direction: row; }
+  .tu-org-pic img { width: 90px; max-height: 90px; }
+  .tu-org-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

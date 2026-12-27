@@ -4983,7 +4983,7 @@ function reciteBodyHTML(cfg) {
   function syncBoot() { try { if (window.CloudSync) window.CloudSync.boot(); } catch (e) {} }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v94 云同步与完整备份：同一手机号登录跨设备同步错题/打卡/试卷/跟读进度与录音，另支持备份文件搬家'
+  var BUILD_TAG = '2026-12-27 v95 拍题答疑整理成清晰题目：照片转规整题干+答案+知识点+科目，核对后可加入错题本'
   window.__BUILD_TAG = BUILD_TAG;
 
   /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====
