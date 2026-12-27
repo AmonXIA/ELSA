@@ -15,7 +15,7 @@
   var SKIP = {
     'math_ai_cfg_v1': 1, 'sb_cfg_v1': 1, 'sb_ts_v1': 1,
     'elsa_cloud_ts_v1': 1, 'elsa_cloud_snap_v1': 1, 'elsa_builtin_cfg_ver': 1,
-    'elsa_data_snapshots_v1': 1, 'elsa_build_tag': 1
+    'elsa_data_snapshots_v1': 1, 'elsa_build_tag': 1, 'et_img_cfg_v1': 1
   };
   var cloud = null, pendingOtp = null, booted = false, busy = false;
 
@@ -291,11 +291,13 @@
     var kv = {};
     PROFILES.forEach(function (p) { kv[p] = collect(p); });
     var recP = (S && S.exportRecs) ? S.exportRecs() : Promise.resolve([]);
-    return recP.then(function (list) {
-      var recs = (list || []).map(function (r) {
+    var imgP = (window.ExamTracker && window.ExamTracker.exportImages) ? window.ExamTracker.exportImages() : Promise.resolve([]);
+    return Promise.all([recP, imgP]).then(function (all) {
+      var list = all[0] || [], examImages = all[1] || [];
+      var recs = list.map(function (r) {
         return { key: r.key, type: r.type || 'audio/webm', t: r.t || 0, data: r.buf ? ab2b64(r.buf) : '' };
       }).filter(function (r) { return r.data; });
-      var out = { format: 'elsa-backup-v1', exportedAt: new Date().toISOString(), kv: kv, recordings: recs };
+      var out = { format: 'elsa-backup-v1', exportedAt: new Date().toISOString(), kv: kv, recordings: recs, examImages: examImages };
       var blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -304,7 +306,7 @@
       a.download = 'ELSA完整备份_' + day + '.json';
       document.body.appendChild(a); a.click();
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-      return { kv: Object.keys(kv.elsa).length + Object.keys(kv.shawn).length, recordings: recs.length };
+      return { kv: Object.keys(kv.elsa).length + Object.keys(kv.shawn).length, recordings: recs.length, examImages: examImages.length };
     });
   }
   function importAll(file) {
@@ -325,8 +327,12 @@
         }).filter(Boolean);
         var S = window.ElsaShadowing;
         var done = (S && S.importRecs && recs.length) ? S.importRecs(recs) : Promise.resolve();
-        done.then(function () { resolve({ kv: n, recordings: recs.length }); })
-          .catch(function () { resolve({ kv: n, recordings: 0 }); });
+        var imgDone = (window.ExamTracker && window.ExamTracker.importImages && d.examImages)
+          ? window.ExamTracker.importImages(d.examImages).then(function (c) { return c || 0; })
+          : Promise.resolve(0);
+        Promise.all([done, imgDone]).then(function (r) {
+          resolve({ kv: n, recordings: recs.length, examImages: r[1] || 0 });
+        }).catch(function () { resolve({ kv: n, recordings: 0, examImages: 0 }); });
       };
       fr.onerror = function () { reject(new Error('读取文件失败')); };
       fr.readAsText(file);
@@ -380,16 +386,30 @@
       signOut().then(function () { toast('已退出登录，本机数据保留'); }).catch(function (e) { toast('退出失败：' + (e && e.message)); });
     });
     on('cs-export', 'click', function () {
-      exportAll().then(function (r) { toast('已导出 ' + r.kv + ' 项数据、' + r.recordings + ' 段录音'); })
+      exportAll().then(function (r) { toast('已导出 ' + r.kv + ' 项数据、' + r.recordings + ' 段录音、' + (r.examImages || 0) + ' 张试卷照片'); })
         .catch(function (e) { toast('导出失败：' + (e && e.message)); });
     });
     on('cs-import', 'change', function (ev) {
       var f = ev.target.files && ev.target.files[0]; if (!f) return;
       importAll(f).then(function (r) {
-        toast('已导入 ' + r.kv + ' 项数据、' + r.recordings + ' 段录音，正在刷新');
+        toast('已导入 ' + r.kv + ' 项数据、' + r.recordings + ' 段录音、' + (r.examImages || 0) + ' 张试卷照片，正在刷新');
         setTimeout(function () { location.reload(); }, 900);
       }).catch(function (e) { toast('导入失败：' + (e && e.message)); });
       ev.target.value = '';
+    });
+    /* 试卷照片外部存储（NAS / Cloudflare）设置 */
+    try {
+      var ic = JSON.parse(localStorage.getItem('et_img_cfg_v1') || '{}') || {};
+      if (q('et-img-endpoint')) q('et-img-endpoint').value = ic.endpoint || '';
+      if (q('et-img-token')) q('et-img-token').value = ic.token || '';
+      if (q('et-img-hint') && ic.endpoint) q('et-img-hint').textContent = '当前：' + ic.endpoint;
+    } catch (e) {}
+    on('et-img-save', 'click', function () {
+      var ep = String((q('et-img-endpoint') || {}).value || '').trim();
+      var tk = String((q('et-img-token') || {}).value || '').trim();
+      try { localStorage.setItem('et_img_cfg_v1', JSON.stringify({ endpoint: ep, token: tk })); } catch (e) {}
+      if (q('et-img-hint')) q('et-img-hint').textContent = ep ? '当前：' + ep : '留空＝只存本机';
+      toast(ep ? '已保存，之后上传的试卷照片会托管到：' + ep : '已切回本机大容量存储');
     });
     renderSnaps();
     updateUI();

@@ -578,6 +578,10 @@
       + '<label class="cs-file">导入备份<input type="file" id="cs-import" accept="application/json,.json"></label></div>'
       + '<p class="intro" style="margin-top:14px;line-height:1.8;">🛟 每次更新版本前会自动存一份本机数据快照，历史数据不会因更新被清掉；万一发现异常，可在这里一键恢复。</p>'
       + '<div class="cs-row" id="cs-snap-row"><span id="cs-snap-empty" style="font-size:13px;color:#8a7a80;">暂无快照（下次更新版本时自动生成）</span></div>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">🖼️ 试卷照片默认存在本机大容量缓存里（不再占约 5MB 的小限额）。要托管到自己的 NAS / Cloudflare，填下面接口地址，应用只保存返回的网址。</p>'
+      + '<label class="ai-field">照片存储接口地址<input id="et-img-endpoint" type="text" placeholder="https://photos.example.com/upload"></label>'
+      + '<label class="ai-field">访问令牌（可选）<input id="et-img-token" type="password" placeholder="与 NAS 服务一致，留空表示不校验"></label>'
+      + '<div class="cs-row"><button type="button" id="et-img-save">保存照片存储设置</button><span id="et-img-hint" style="font-size:12px;color:#8a7a80;">留空＝只存本机</span></div>'
       + '<div class="modal-foot" style="border-top:none;padding:4px 0 0;"><button class="primary" id="ai-save" type="button">保存</button> <button id="ai-test" type="button">测试连接</button> <button type="button" onclick="document.getElementById(\'ai-modal\').classList.remove(\'show\')">关闭</button></div>'
       + '<div id="ai-test-out" class="ai-result" style="display:none;"></div>'
       + '</div></div>';
@@ -5180,7 +5184,7 @@ function reciteBodyHTML(cfg) {
   function syncBoot() { try { if (window.CloudSync) window.CloudSync.boot(); } catch (e) {} }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v98 修复中考图形题在闯关/错题本/小狐狸讲解里只剩文字描述'
+  var BUILD_TAG = '2026-12-27 v99 试卷照片移出localStorage:本机IndexedDB大容量+可配置NAS/Cloudflare外部存储'
   window.__BUILD_TAG = BUILD_TAG;
 
   /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====

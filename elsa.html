@@ -12,15 +12,15 @@
 <meta name="apple-mobile-web-app-title" content="Elsa数学小练">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="./elsa-logo.svg">
-<link rel="stylesheet" href="./css/app.css?v=98">
-<link rel="stylesheet" href="./css/shadowing.css?v=98">
-<link rel="stylesheet" href="./css/ui-refresh.css?v=98">
-<link rel="stylesheet" href="./css/ui-handdrawn.css?v=98">
-<link rel="stylesheet" href="./css/tutor.css?v=98">
-<link rel="stylesheet" href="./css/parent-board.css?v=98">
-<link rel="stylesheet" href="./css/crayon-all.css?v=98">
-<link rel="stylesheet" href="./css/exam-tracker.css?v=98">
-<link rel="stylesheet" href="./css/wordbook.css?v=98">
+<link rel="stylesheet" href="./css/app.css?v=99">
+<link rel="stylesheet" href="./css/shadowing.css?v=99">
+<link rel="stylesheet" href="./css/ui-refresh.css?v=99">
+<link rel="stylesheet" href="./css/ui-handdrawn.css?v=99">
+<link rel="stylesheet" href="./css/tutor.css?v=99">
+<link rel="stylesheet" href="./css/parent-board.css?v=99">
+<link rel="stylesheet" href="./css/crayon-all.css?v=99">
+<link rel="stylesheet" href="./css/exam-tracker.css?v=99">
+<link rel="stylesheet" href="./css/wordbook.css?v=99">
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
@@ -193,28 +193,28 @@
   </div>
 </div>
 
-<script src="js/workbuddy-cloud-sdk.global.js?v=98"></script>
-<script src="js/cloud-config.local.js?v=98"></script>
-<script src="js/data-wordbook.js?v=98"></script>
+<script src="js/workbuddy-cloud-sdk.global.js?v=99"></script>
+<script src="js/cloud-config.local.js?v=99"></script>
+<script src="js/data-wordbook.js?v=99"></script>
 <script src="js/data-listen.js"></script>
 <script src="js/data-listen-timing.js"></script>
 <script src="js/data-listen-sentzh.js"></script>
 <script src="js/data.js"></script>
-<script src="js/ai-config.local.js?v=98"></script>
-<script src="js/modules/cloud-sync.js?v=98"></script>
-<script src="js/app.js?v=98"></script>
-<script src="js/modules/shadowing.js?v=98"></script>
-<script src="js/modules/ui-refresh.js?v=98"></script>
-<script src="js/modules/tutor.js?v=98"></script>
-<script src="js/modules/parent-board.js?v=98"></script>
-<script src="js/modules/ui-motion.js?v=98"></script>
-<script src="js/modules/exam-tracker.js?v=98"></script>
-<script src="js/modules/wordbook.js?v=98"></script>
+<script src="js/ai-config.local.js?v=99"></script>
+<script src="js/modules/cloud-sync.js?v=99"></script>
+<script src="js/app.js?v=99"></script>
+<script src="js/modules/shadowing.js?v=99"></script>
+<script src="js/modules/ui-refresh.js?v=99"></script>
+<script src="js/modules/tutor.js?v=99"></script>
+<script src="js/modules/parent-board.js?v=99"></script>
+<script src="js/modules/ui-motion.js?v=99"></script>
+<script src="js/modules/exam-tracker.js?v=99"></script>
+<script src="js/modules/wordbook.js?v=99"></script>
 <script>
 /* 版本自检：发现构建版本变化时清掉旧 Service Worker 缓存并强制刷新一次，
    避免浏览器一直命中旧缓存而看到老界面（离线能力不受影响，新 SW 会自动重装） */
 (function () {
-  var ELSA_BUILD = 'v98';
+  var ELSA_BUILD = 'v99';
   var SNAP_KEY = 'elsa_data_snapshots_v1';
   /* 发版数据保险：检测到新版本时，先把本机全部历史数据（错题本/打卡/成绩试卷/
      跟读进度/单词本/设置等）原样存一份本地快照，再清静态缓存并刷新。
@@ -277,7 +277,7 @@
 })();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js?v=98').catch(function () {});
+    navigator.serviceWorker.register('./sw.js?v=99').catch(function () {});
   });
 }
 </script>

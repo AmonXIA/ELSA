@@ -1,5 +1,5 @@
 /* ==========================================================
-   v98 · 考试成绩 / 试卷错题 / 趋势分析（试卷照片可交给小狐狸流式语音讲解）
+   v99 · 考试成绩 / 试卷错题 / 趋势分析（试卷照片可交给小狐狸流式语音讲解）
    - 上传试卷照片可一键让小狐狸视觉识别错题，自动回填错题表，核对后保存
    - 提交时自动把本卷错题按科目整理进错题本（带知识点/正解、同题干去重），无需再点趋势页按钮
    - 趋势图上的分数点可点击下钻：本次考试信息 + 关联的单元试卷 / 照片 / 错题
@@ -24,9 +24,86 @@
   var aiScanning = false;
   var el = null, bound = false;
 
+  /* ===== 试卷照片存储（v99）：不再把 base64 塞进约 5MB 的 localStorage =====
+     两种模式，⚙️ 里可切换：
+       1) 配置了「照片存储接口」→ POST 到 NAS / Cloudflare 暴露的服务，state 里只存返回的 URL
+       2) 未配置 → 存本机 IndexedDB（容量随磁盘配额，通常数百 MB～数 GB），state 里只存 idb:<id> 引用
+     历史 base64 照片在 load() 之后自动迁到 IndexedDB，绝不丢失；渲染时统一用 imgSrc() 取真实地址。 */
+  var IMG_DB = 'elsa_exam_img_v1', IMG_STORE = 'imgs', IMG_CFG = 'et_img_cfg_v1';
+  var imgCache = {};
+  function imgCfg() { try { return JSON.parse(localStorage.getItem(IMG_CFG) || '{}') || {}; } catch (e) { return {}; } }
+  function openImgDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('IndexedDB 不可用')); return; }
+      var r = indexedDB.open(IMG_DB, 1);
+      r.onupgradeneeded = function () { if (!r.result.objectStoreNames.contains(IMG_STORE)) r.result.createObjectStore(IMG_STORE); };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error('IndexedDB 打开失败')); };
+    });
+  }
+  function imgTx(mode, fn) {
+    return openImgDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(IMG_STORE, mode), st = tx.objectStore(IMG_STORE), req = null;
+        try { req = fn(st); } catch (e) { reject(e); return; }
+        if (req) { req.onsuccess = function () { resolve(req.result); }; req.onerror = function () { reject(req.error); }; }
+        else tx.oncomplete = function () { resolve(); };
+      });
+    });
+  }
+  function idbPut(id, data) { return imgTx('readwrite', function (s) { return s.put({ data: data, t: Date.now() }, id); }); }
+  function idbGet(id) { return imgTx('readonly', function (s) { return s.get(id); }); }
+  function imgSrc(x) {
+    if (!x) return '';
+    if (String(x).indexOf('idb:') === 0) return imgCache[String(x).slice(4)] || '';
+    return x;   /* https 外部 URL 或历史 data: */
+  }
+  async function storeImage(dataUrl) {
+    var c = imgCfg();
+    if (c.endpoint) {
+      try {
+        var res = await fetch(c.endpoint, {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' },
+            c.token ? { 'Authorization': 'Bearer ' + c.token } : {}),
+          body: JSON.stringify({ name: uid('p') + '.jpg', data: dataUrl })
+        });
+        var j = await res.json();
+        if (res.ok && j && j.url) return String(j.url);
+        throw new Error((j && j.error) || ('HTTP ' + res.status));
+      } catch (e) { toast('外部照片存储上传失败，已改存本机：' + (e && e.message ? e.message : e)); }
+    }
+    var id = uid('img');
+    await idbPut(id, dataUrl);
+    imgCache[id] = dataUrl;
+    return 'idb:' + id;
+  }
+  /* load() 之后调用：迁移历史 base64，并把 idb: 引用读进内存缓存供同步渲染使用 */
+  async function prepareImages() {
+    var changed = false, ids = [];
+    for (var i = 0; i < state.papers.length; i++) {
+      var arr = state.papers[i].images || [];
+      for (var j = 0; j < arr.length; j++) {
+        var x = arr[j];
+        if (typeof x !== 'string') continue;
+        if (x.indexOf('data:image') === 0) {
+          var id = uid('img');
+          try { await idbPut(id, x); imgCache[id] = x; arr[j] = 'idb:' + id; changed = true; }
+          catch (e) { /* 迁移失败就保留原 data:，绝不丢图 */ }
+        } else if (x.indexOf('idb:') === 0 && !imgCache[x.slice(4)]) ids.push(x.slice(4));
+      }
+    }
+    await Promise.all(ids.map(function (id) {
+      if (imgCache[id]) return Promise.resolve();
+      return idbGet(id).then(function (r) { if (r && r.data) imgCache[id] = r.data; }).catch(function () {});
+    }));
+    if (changed) save();
+    return changed;
+  }
+
   function profileId() { try { return (typeof PROFILE_ID !== 'undefined') ? PROFILE_ID : 'elsa'; } catch (e) { return 'elsa'; } }
   /* 与首页向日葵中心一致的蜡笔彩绘卡通形象 */
-  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=98'; }
+  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=99'; }
   function key() { return KEY + '::' + profileId(); }
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)
@@ -76,7 +153,7 @@
   }
   function save() {
     try { localStorage.setItem(key(), JSON.stringify(state)); return true; }
-    catch (e) { toast('本机存储空间不足，请删掉几张试卷照片再试'); return false; }
+    catch (e) { toast('本机数据保存失败，建议到 ⚙️ 配置照片存储接口后再试'); return false; }
   }
   function rate(e) { var f = Number(e.full) || 0, s = Number(e.score) || 0; return f > 0 ? Math.round(s / f * 100) : 0; }
   function subjectOpts(sel) {
@@ -107,11 +184,11 @@
     if (!files.length) return;
     for (var i = 0; i < files.length; i++) {
       var d = await compress(files[i]);
-      if (d) pendingImages.push(d);
+      if (d) pendingImages.push(await storeImage(d));
     }
     var box = document.getElementById('et-files-preview');
     if (box) box.innerHTML = pendingImages.map(function (d, i) {
-      return '<img class="et-thumb" src="' + d + '" alt="试卷第 ' + (i + 1) + ' 页" title="第 ' + (i + 1) + ' 页">';
+      return '<img class="et-thumb" src="' + imgSrc(d) + '" alt="试卷第 ' + (i + 1) + ' 页" title="第 ' + (i + 1) + ' 页">';
     }).join('') + '<span class="et-sub">共 ' + pendingImages.length + ' 页（最多 4 页，自动压缩）</span>';
     input.value = '';
   }
@@ -137,7 +214,7 @@
       }
       var w = (x.wrongs || []).length, imgs = (x.images || []).length;
       return '<div class="et-row">' +
-        (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + x.images[0] + '" alt="试卷缩略图">' : '<span class="et-tag">无图</span>') +
+        (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + imgSrc(x.images[0]) + '" alt="试卷缩略图">' : '<span class="et-tag">无图</span>') +
         '<span class="et-main">' + esc(x.name) + '</span>' +
         '<span class="et-sub">' + esc(x.date) + ' · ' + esc(x.subject) + ' · ' + imgs + ' 页 · ' + w + ' 道错题' +
         (x.wbAdded ? ' · <b>已入错题本 ' + esc(x.wbAdded) + ' 道</b>' : '') +
@@ -245,7 +322,7 @@
         '如果照片里看不出错题，输出 []。' }];
       imgs.forEach(function (d, i) {
         content.push({ type: 'text', text: '【试卷第 ' + (i + 1) + ' 页】' });
-        content.push({ type: 'image_url', image_url: { url: d } });
+        content.push({ type: 'image_url', image_url: { url: imgSrc(d) } });
       });
       var body = {
         model: c.model || 'Qwen/Qwen3-VL-32B-Instruct', temperature: 0.2, max_tokens: 1600,
@@ -417,7 +494,7 @@
     if (tab !== 'trend') {
       var box = document.getElementById('et-files-preview');
       if (box && pendingImages.length) box.innerHTML = pendingImages.map(function (d, i) {
-        return '<img class="et-thumb" src="' + d + '" alt="试卷第 ' + (i + 1) + ' 页">';
+        return '<img class="et-thumb" src="' + imgSrc(d) + '" alt="试卷第 ' + (i + 1) + ' 页">';
       }).join('') + '<span class="et-sub">共 ' + pendingImages.length + ' 页</span>';
       restoreDraft();
     }
@@ -554,7 +631,7 @@
     function paperRow(p, attr) {
       var imgs = (p.images || []).length, w = (p.wrongs || []).length;
       return '<div class="et-row">' +
-        (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + p.images[0] + '" alt="试卷缩略图">' : '<span class="et-tag">无图</span>') +
+        (imgs ? '<img class="et-thumb" style="width:52px;height:52px" src="' + imgSrc(p.images[0]) + '" alt="试卷缩略图">' : '<span class="et-tag">无图</span>') +
         '<span class="et-main">' + esc(p.name) + '</span>' +
         '<span class="et-sub">' + esc(p.date) + ' · ' + esc(p.subject) + ' · ' + imgs + ' 页 · ' + w + ' 道错题' +
         (p.note ? ' · ' + esc(p.note) : '') + '</span>' +
@@ -582,7 +659,7 @@
   function showPaper(id) {
     var p = state.papers.filter(function (x) { return x.id === id; })[0];
     if (!p) return;
-    var imgs = (p.images || []).map(function (d) { return '<img src="' + d + '" alt="试卷照片">'; }).join('');
+    var imgs = (p.images || []).map(function (d) { return '<img src="' + imgSrc(d) + '" alt="试卷照片">'; }).join('');
     var ws = (p.wrongs || []).length ? (p.wrongs || []).map(function (w, i) {
       return '<div class="et-row"><span class="et-tag">#' + (i + 1) + '</span>' +
         '<span class="et-main">' + esc(w.q) + '</span><span class="et-sub">' +
@@ -610,7 +687,7 @@
       if (pp && (pp.images || []).length && window.Tutor && window.Tutor.openWithPhoto) {
         document.getElementById('et-lightbox').classList.remove('show');
         close();
-        window.Tutor.openWithPhoto(pp.images[0], '这张试卷里我容易错的题，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。');
+        window.Tutor.openWithPhoto(imgSrc(pp.images[0]), '这张试卷里我容易错的题，请先看图读题，再讲思路、关键步骤和最容易错的一个地方。');
       } else if (typeof toast === 'function') toast('小狐狸答疑还没加载好，刷新一下再试');
       return;
     }
@@ -621,10 +698,32 @@
     if (tabName) tab = (tabName === 'score' || tabName === 'paper') ? 'submit' : tabName;
     render();
     el.classList.add('show');
+    /* 历史照片迁移 / IndexedDB 缓存补齐后重绘一次，保证缩略图能立刻显示 */
+    prepareImages().then(function () {
+      if (el && el.classList.contains('show')) render();
+    }).catch(function () {});
   }
   function close() {
     if (el) el.classList.remove('show');
     var lb = document.getElementById('et-lightbox'); if (lb) lb.classList.remove('show');
   }
-  window.ExamTracker = { open: open, close: close };
+  window.ExamTracker = {
+    open: open, close: close,
+    /* 完整备份：把本机 IndexedDB 里的试卷照片一起导出 / 导入，换设备不丢图 */
+    exportImages: function () {
+      return imgTx('readonly', function (s) { return s.getAllKeys(); }).then(function (keys) {
+        return Promise.all((keys || []).map(function (k) {
+          return idbGet(k).then(function (r) { return r && r.data ? { key: String(k), data: r.data } : null; })
+            .catch(function () { return null; });
+        }));
+      }).then(function (a) { return a.filter(Boolean); }).catch(function () { return []; });
+    },
+    importImages: function (list) {
+      return Promise.all((list || []).map(function (r) {
+        if (!r || !r.key || !r.data) return Promise.resolve(0);
+        return idbPut(String(r.key), r.data).then(function () { imgCache[String(r.key)] = r.data; return 1; })
+          .catch(function () { return 0; });
+      })).then(function (a) { return a.reduce(function (x, y) { return x + y; }, 0); });
+    }
+  };
 })();
