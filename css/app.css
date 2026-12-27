@@ -296,9 +296,16 @@
   body.theme-shawn #wb-print-back { background: linear-gradient(135deg, #3d7fd0, #6aa6e8); }
   @media print {
     #wb-print-back { display: none !important; }
-    /* 打印对话框应用 print 媒体时再次锁定视图，切换打印机不会还原成原页面 */
-    body.printing-wb > *:not(#wb-print) { display: none !important; }
-    body.printing-wb #wb-print { display: block !important; }
+    /* 打印对话框应用 print 媒体时再次锁定视图，切换打印机不会还原成原页面。
+       用 <html> 上的标记做第二重保险：即使 body 的 class 被系统重排清掉，
+       也只打印错题视图，不会把闯关地图、面板等应用界面打出来。 */
+    body.printing-wb > *:not(#wb-print),
+    html.wb-print-locked body > *:not(#wb-print) { display: none !important; }
+    body.printing-wb #wb-print,
+    html.wb-print-locked #wb-print { display: block !important; }
+    html.wb-print-locked #wb-print {
+      max-width: none; margin: 0; padding: 0; background: #fff;
+    }
     #toast { display: none !important; }
   }
   .modal-actions { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }

@@ -19,7 +19,7 @@
     var pct = Math.min(100, Math.round(pts / 500 * 100));
     return { emoji: pct >= 100 ? '🌳' : pct >= 60 ? '🌿' : pct >= 25 ? '🌱' : '🌰', tip: '持续练习，花园慢慢长大', pct: pct };
   }
-  var FACE = './assets/parent-board.svg?v=99';
+  var FACE = './assets/parent-board.svg?v=100';
 
   function ensureUI() {
     if (document.getElementById('parent-board')) return;

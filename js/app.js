@@ -391,11 +391,14 @@
     reader.readAsText(file); ev.target.value = '';
   }
   // 错题本打印：不弹新窗口（iPad 上弹窗会让人退不出来），在本页切换成打印视图。
-  // 内容在打印前冻结；Chrome/Edge 弹出打印对话框、切换打印机时可能提前触发 afterprint，
-  // 绝不能在那时立刻销毁视图，否则预览/实际打印的内容会变回原页面。
+  // 内容在打印前冻结，且打印视图在整个打印对话框生命周期内【常驻】。
+  // iPad AirPrint 在「选择打印机 / 切换纸张方向」时会重新生成预览并派发 afterprint，
+  // 早期版本据此自动销毁视图，预览就变回整个应用界面（闯关地图、面板都被打出来）。
+  // 现在只有用户点「← 返回错题本」或重新点打印才销毁，任何打印事件都不再清理。
   let printViewHtml = '';
-  let printCleanupTimer = null;
-  let printSeq = 0;
+  function printLocked() {
+    try { return !!(window.matchMedia && window.matchMedia('print').matches); } catch (e) { return false; }
+  }
   function buildPrintHtml() {
     let html = '<h1>我的错题本</h1><p class="pmeta">共 ' + wrongBook.length + ' 题 · ' + new Date().toLocaleString() + '</p>';
     wrongBook.forEach(function (w, i) {
@@ -416,51 +419,39 @@
     back.id = 'wb-print-back';
     back.type = 'button';
     back.textContent = '← 返回错题本';
-    back.addEventListener('click', closePrintView);
+    back.addEventListener('click', function () { closePrintView(true); });
     box.insertBefore(back, box.firstChild);
     document.body.appendChild(box);
     document.body.classList.add('printing-wb');
+    document.documentElement.classList.add('wb-print-locked');
     try { window.scrollTo(0, 0); } catch (e) {}
   }
-  function closePrintView() {
-    if (printCleanupTimer) { clearTimeout(printCleanupTimer); printCleanupTimer = null; }
-    printSeq++;
+  function closePrintView(force) {
+    /* 打印媒体仍生效时拒绝销毁：某些系统会在预览重排期间误派发关闭事件 */
+    if (!force && printLocked()) return;
     window.removeEventListener('beforeprint', onBeforePrint);
     window.removeEventListener('afterprint', onAfterPrint);
     document.body.classList.remove('printing-wb');
+    document.documentElement.classList.remove('wb-print-locked');
     const node = document.getElementById('wb-print');
     if (node) node.remove();
     printViewHtml = '';
   }
+  /* 打印事件只做「守护」：视图若被意外移除，用冻结的 HTML 原样重建 */
   function onBeforePrint() {
-    if (printCleanupTimer) { clearTimeout(printCleanupTimer); printCleanupTimer = null; }
     if (!printViewHtml) return;
-    /* 对话框反复刷新时，用冻结的 HTML 原样重建，保证看到的始终是同一份错题 */
     if (!document.getElementById('wb-print')) mountPrintView();
     document.body.classList.add('printing-wb');
+    document.documentElement.classList.add('wb-print-locked');
   }
   function onAfterPrint() {
-    if (printCleanupTimer) clearTimeout(printCleanupTimer);
-    const seq = ++printSeq;
-    let tries = 0;
-    const check = function () {
-      if (!printViewHtml || seq !== printSeq) return;
-      let stillPrinting = false;
-      try { stillPrinting = !!(window.matchMedia && window.matchMedia('print').matches); } catch (e) {}
-      /* 打印对话框打开时页面通常失焦；预览未结束就继续等，不销毁视图 */
-      const busy = stillPrinting || (document.hasFocus && !document.hasFocus());
-      if (busy && ++tries < 30) { printCleanupTimer = setTimeout(check, 800); return; }
-      if (busy) return;   // 等太久就放弃自动返回，保留视图由用户点「← 返回错题本」
-      printCleanupTimer = setTimeout(function () {
-        printCleanupTimer = null;
-        if (seq === printSeq && printViewHtml) closePrintView();
-      }, 1200);
-    };
-    printCleanupTimer = setTimeout(check, 600);
+    /* 绝不在这里销毁：iOS 选中打印机后还要用同一份视图重新生成预览 */
+    if (!printViewHtml) return;
+    onBeforePrint();
   }
   function printWrongBook() {
     if (!wrongBook.length) { toast('错题本为空'); return; }
-    closePrintView();                 // 清掉上一次残留与监听
+    closePrintView(true);            // 清掉上一次残留与监听
     printViewHtml = buildPrintHtml(); // 冻结本次内容，打印期间不再读 wrongBook
     mountPrintView();
     window.addEventListener('beforeprint', onBeforePrint);
@@ -5184,7 +5175,7 @@ function reciteBodyHTML(cfg) {
   function syncBoot() { try { if (window.CloudSync) window.CloudSync.boot(); } catch (e) {} }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v99 试卷照片移出localStorage:本机IndexedDB大容量+可配置NAS/Cloudflare外部存储'
+  var BUILD_TAG = '2026-12-27 v100 修复iPad选择打印机后打印预览变成应用界面(打印视图常驻)'
   window.__BUILD_TAG = BUILD_TAG;
 
   /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====
