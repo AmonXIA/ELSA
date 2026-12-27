@@ -12,15 +12,15 @@
 <meta name="apple-mobile-web-app-title" content="Elsa数学小练">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" type="image/svg+xml" href="./elsa-logo.svg">
-<link rel="stylesheet" href="./css/app.css?v=96">
-<link rel="stylesheet" href="./css/shadowing.css?v=96">
-<link rel="stylesheet" href="./css/ui-refresh.css?v=96">
-<link rel="stylesheet" href="./css/ui-handdrawn.css?v=96">
-<link rel="stylesheet" href="./css/tutor.css?v=96">
-<link rel="stylesheet" href="./css/parent-board.css?v=96">
-<link rel="stylesheet" href="./css/crayon-all.css?v=96">
-<link rel="stylesheet" href="./css/exam-tracker.css?v=96">
-<link rel="stylesheet" href="./css/wordbook.css?v=96">
+<link rel="stylesheet" href="./css/app.css?v=97">
+<link rel="stylesheet" href="./css/shadowing.css?v=97">
+<link rel="stylesheet" href="./css/ui-refresh.css?v=97">
+<link rel="stylesheet" href="./css/ui-handdrawn.css?v=97">
+<link rel="stylesheet" href="./css/tutor.css?v=97">
+<link rel="stylesheet" href="./css/parent-board.css?v=97">
+<link rel="stylesheet" href="./css/crayon-all.css?v=97">
+<link rel="stylesheet" href="./css/exam-tracker.css?v=97">
+<link rel="stylesheet" href="./css/wordbook.css?v=97">
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
@@ -193,31 +193,71 @@
   </div>
 </div>
 
-<script src="js/workbuddy-cloud-sdk.global.js?v=96"></script>
-<script src="js/cloud-config.local.js?v=96"></script>
-<script src="js/data-wordbook.js?v=96"></script>
+<script src="js/workbuddy-cloud-sdk.global.js?v=97"></script>
+<script src="js/cloud-config.local.js?v=97"></script>
+<script src="js/data-wordbook.js?v=97"></script>
 <script src="js/data-listen.js"></script>
 <script src="js/data-listen-timing.js"></script>
 <script src="js/data-listen-sentzh.js"></script>
 <script src="js/data.js"></script>
-<script src="js/ai-config.local.js?v=96"></script>
-<script src="js/modules/cloud-sync.js?v=96"></script>
-<script src="js/app.js?v=96"></script>
-<script src="js/modules/shadowing.js?v=96"></script>
-<script src="js/modules/ui-refresh.js?v=96"></script>
-<script src="js/modules/tutor.js?v=96"></script>
-<script src="js/modules/parent-board.js?v=96"></script>
-<script src="js/modules/ui-motion.js?v=96"></script>
-<script src="js/modules/exam-tracker.js?v=96"></script>
-<script src="js/modules/wordbook.js?v=96"></script>
+<script src="js/ai-config.local.js?v=97"></script>
+<script src="js/modules/cloud-sync.js?v=97"></script>
+<script src="js/app.js?v=97"></script>
+<script src="js/modules/shadowing.js?v=97"></script>
+<script src="js/modules/ui-refresh.js?v=97"></script>
+<script src="js/modules/tutor.js?v=97"></script>
+<script src="js/modules/parent-board.js?v=97"></script>
+<script src="js/modules/ui-motion.js?v=97"></script>
+<script src="js/modules/exam-tracker.js?v=97"></script>
+<script src="js/modules/wordbook.js?v=97"></script>
 <script>
 /* 版本自检：发现构建版本变化时清掉旧 Service Worker 缓存并强制刷新一次，
    避免浏览器一直命中旧缓存而看到老界面（离线能力不受影响，新 SW 会自动重装） */
 (function () {
-  var ELSA_BUILD = 'v96';
+  var ELSA_BUILD = 'v97';
+  var SNAP_KEY = 'elsa_data_snapshots_v1';
+  /* 发版数据保险：检测到新版本时，先把本机全部历史数据（错题本/打卡/成绩试卷/
+     跟读进度/单词本/设置等）原样存一份本地快照，再清静态缓存并刷新。
+     只写快照键，绝不删除或改写任何业务键；保留最近 3 个版本，可在 ⚙️ 一键恢复。 */
+  var NO_SNAP = { 'elsa_data_snapshots_v1': 1, 'elsa_build_tag': 1,
+                  'elsa_cloud_ts_v1': 1, 'elsa_cloud_snap_v1': 1 };
+  function readSnaps() {
+    try { var a = JSON.parse(localStorage.getItem(SNAP_KEY) || '[]'); return Array.isArray(a) ? a : []; }
+    catch (e) { return []; }
+  }
+  function takeSnapshot(prev) {
+    try {
+      var list = readSnaps(), i;
+      for (i = 0; i < list.length; i++) if (list[i] && list[i].v === prev) return;
+      var kv = {}, k;
+      for (i = 0; i < localStorage.length; i++) {
+        k = localStorage.key(i);
+        if (!k || NO_SNAP[k]) continue;
+        kv[k] = localStorage.getItem(k);
+      }
+      list.unshift({ v: prev, t: Date.now(), kv: kv });
+      localStorage.setItem(SNAP_KEY, JSON.stringify(list.slice(0, 3)));
+    } catch (e) {}
+  }
+  window.ElsaDataSnapshots = {
+    list: readSnaps,
+    /* 恢复只做「同名键覆盖」，从不删除现有键，避免任何数据被清空 */
+    restore: function (v) {
+      var arr = readSnaps(), s = null, i;
+      for (i = 0; i < arr.length; i++) if (arr[i] && arr[i].v === v) { s = arr[i]; break; }
+      if (!s) return 0;
+      var n = 0;
+      Object.keys(s.kv || {}).forEach(function (k) {
+        if (NO_SNAP[k]) return;
+        try { if (localStorage.getItem(k) !== s.kv[k]) { localStorage.setItem(k, s.kv[k]); n++; } } catch (e) {}
+      });
+      return n;
+    }
+  };
   try {
     var prev = localStorage.getItem('elsa_build_tag');
     if (prev && prev !== ELSA_BUILD && !sessionStorage.getItem('elsa_reloaded')) {
+      takeSnapshot(prev);   /* 先保住历史数据，再清静态缓存 */
       sessionStorage.setItem('elsa_reloaded', '1');
       if ('caches' in window) {
         caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
@@ -237,7 +277,7 @@
 })();
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('./sw.js?v=96').catch(function () {});
+    navigator.serviceWorker.register('./sw.js?v=97').catch(function () {});
   });
 }
 </script>

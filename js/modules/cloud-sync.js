@@ -14,7 +14,8 @@
   /* 密钥与云自身的键一律不上云 */
   var SKIP = {
     'math_ai_cfg_v1': 1, 'sb_cfg_v1': 1, 'sb_ts_v1': 1,
-    'elsa_cloud_ts_v1': 1, 'elsa_cloud_snap_v1': 1, 'elsa_builtin_cfg_ver': 1
+    'elsa_cloud_ts_v1': 1, 'elsa_cloud_snap_v1': 1, 'elsa_builtin_cfg_ver': 1,
+    'elsa_data_snapshots_v1': 1, 'elsa_build_tag': 1
   };
   var cloud = null, pendingOtp = null, booted = false, busy = false;
 
@@ -390,7 +391,34 @@
       }).catch(function (e) { toast('导入失败：' + (e && e.message)); });
       ev.target.value = '';
     });
+    renderSnaps();
     updateUI();
+  }
+  /* 发版前自动快照：列出可一键恢复的历史版本（恢复只覆盖同名键，绝不删数据） */
+  function renderSnaps() {
+    var m = uiModal; if (!m) return;
+    var row = m.querySelector('#cs-snap-row'); if (!row) return;
+    var S = window.ElsaDataSnapshots;
+    var list = (S && S.list) ? S.list() : [];
+    row.innerHTML = '';
+    if (!list.length) {
+      row.innerHTML = '<span style="font-size:13px;color:#8a7a80;">暂无快照（下次更新版本时自动生成）</span>';
+      return;
+    }
+    list.forEach(function (s) {
+      var d = new Date(s.t || 0);
+      var day = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = '恢复 ' + (s.v || '?') + ' 的数据（' + day + '）';
+      b.addEventListener('click', function () {
+        if (!window.confirm('把 ' + s.v + ' 版本前的历史数据覆盖回本机？\n只恢复同名数据，不会删除现在的新数据。')) return;
+        var n = S.restore(s.v);
+        toast('已恢复 ' + n + ' 项数据，正在刷新');
+        setTimeout(function () { location.reload(); }, 800);
+      });
+      row.appendChild(b);
+    });
   }
 
   /* ===== 启动 ===== */

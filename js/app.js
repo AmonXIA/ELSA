@@ -575,6 +575,8 @@
       + '<p class="intro" style="margin-top:14px;line-height:1.8;">💾 不想登录也可以：在旧设备导出一份完整备份（含错题、打卡、录音），在新设备导入即可搬家。</p>'
       + '<div class="cs-row"><button type="button" id="cs-export">导出完整备份</button>'
       + '<label class="cs-file">导入备份<input type="file" id="cs-import" accept="application/json,.json"></label></div>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">🛟 每次更新版本前会自动存一份本机数据快照，历史数据不会因更新被清掉；万一发现异常，可在这里一键恢复。</p>'
+      + '<div class="cs-row" id="cs-snap-row"><span id="cs-snap-empty" style="font-size:13px;color:#8a7a80;">暂无快照（下次更新版本时自动生成）</span></div>'
       + '<div class="modal-foot" style="border-top:none;padding:4px 0 0;"><button class="primary" id="ai-save" type="button">保存</button> <button id="ai-test" type="button">测试连接</button> <button type="button" onclick="document.getElementById(\'ai-modal\').classList.remove(\'show\')">关闭</button></div>'
       + '<div id="ai-test-out" class="ai-result" style="display:none;"></div>'
       + '</div></div>';
@@ -5176,7 +5178,7 @@ function reciteBodyHTML(cfg) {
   function syncBoot() { try { if (window.CloudSync) window.CloudSync.boot(); } catch (e) {} }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v96 Shawn图形与角换成24道中考真题(带图与解析)'
+  var BUILD_TAG = '2026-12-27 v97 发版前自动快照+一键恢复历史数据(不清历史数据)'
   window.__BUILD_TAG = BUILD_TAG;
 
   /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====
