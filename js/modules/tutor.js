@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=95';
+  var FACE = './assets/fox-teacher.png?v=96';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
