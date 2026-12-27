@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  var FACE = './assets/fox-teacher.png?v=97';
+  var FACE = './assets/fox-teacher.png?v=98';
   var FOCUS_SEC = 20 * 60;
   var state = {
     voiceOn: true, paused: false, speaking: false, unlocked: false, queue: [],
@@ -1395,6 +1395,7 @@
     el.style.display = 'block';
     el.innerHTML = '<div class="tu-ctx-label">📌 正在讲这一题 · ' + tuEsc(ctx.topic || '错题讲解') + '</div>' +
       '<div class="tu-ctx-q">' + tuEsc(ctx.q) + '</div>' +
+      (ctx.svg ? '<div class="tu-ctx-fig">' + ctx.svg + '</div>' : '') +
       '<div class="tu-ctx-meta">' +
         (ctx.answer !== undefined && ctx.answer !== '' ? '正确答案：' + tuEsc(ctx.answer) : '') +
         (ctx.student ? ' ｜ 你的答案：' + tuEsc(ctx.student) : '') + '</div>';
@@ -1561,7 +1562,8 @@
         var fn = fns[Math.floor(Math.random() * fns.length)];
         var p = fn();
         if (!p || !p.q) continue;
-        out.push({ q: String(p.q), answer: String(p.ans !== undefined ? p.ans : (p.key && p.key[0] !== undefined ? p.key[0] : '')), exp: p.exp || '', options: null, kind: 'input' });
+        /* svg 必须带上：中考图形题的图形是题库函数生成的 SVG，丢掉就只剩「如图…」的文字描述 */
+        out.push({ q: String(p.q), answer: String(p.ans !== undefined ? p.ans : (p.key && p.key[0] !== undefined ? p.key[0] : '')), exp: p.exp || '', options: null, kind: 'input', svg: p.svg || null });
       }
     } catch (e) {}
     return out;
@@ -1937,7 +1939,9 @@
     stage.innerHTML = '<div class="tf-card">' +
       '<div class="tf-kicker"><span>' + tuEsc(f.label) + '</span><span>' + (q.topic ? tuEsc(q.topic) : (q.kind === 'recite' ? '背诵自评' : q.kind === 'choice' ? '选择题' : '填空题')) + '</span></div>' +
       passageHtml +
-      '<div class="tf-q">' + tuEsc(q.q) + '</div>' + optsHtml +
+      '<div class="tf-q">' + tuEsc(q.q) + '</div>' +
+      /* 图形题（中考真题·看图推理）：SVG 是题库内部生成的可信内容，直接渲染 */
+      (q.svg ? '<div class="tf-fig">' + q.svg + '</div>' : '') + optsHtml +
       scratchHtml +
       '<div id="tf-verdict"></div>' +
     '</div>';
@@ -1984,7 +1988,7 @@
     f.answered = true;
     f.streak = ok ? f.streak + 1 : 0;
     if (f.streak > f.best) f.best = f.streak;
-    f.results.push({ q: q.q, answer: q.answer, student: shown, ok: ok, exp: q.exp || '', topic: q.topic || f.label });
+    f.results.push({ q: q.q, answer: q.answer, student: shown, ok: ok, exp: q.exp || '', topic: q.topic || f.label, svg: q.svg || null });
     updateFocusStat();
 
     var v = document.getElementById('tf-verdict');
@@ -2004,7 +2008,7 @@
     document.getElementById('tf-tutor-explain').addEventListener('click', function () {
       Tutor.openFor({
         q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label,
-        options: q.options || null, passage: q.passage || null
+        options: q.options || null, passage: q.passage || null, svg: q.svg || null
       }, true);
     });
     document.getElementById('tf-next').addEventListener('click', function () {
@@ -2013,7 +2017,7 @@
     });
     if (!ok) {
       // 错题自动弹出小狐狸流式语音讲解（不打断看题，可随时关）
-      Tutor.openFor({ q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label, options: q.options || null, passage: q.passage || null }, true);
+      Tutor.openFor({ q: q.q, answer: q.answer, student: shown, exp: q.exp || '', topic: q.topic || f.label, options: q.options || null, passage: q.passage || null, svg: q.svg || null }, true);
     }
   }
   function saveWrongItems(list, quiet) {
@@ -2030,7 +2034,7 @@
       var added = 0;
       (list || []).forEach(function (r) {
         if (!r || !r.q || book.some(function (w) { return w.q === r.q; })) return;
-        book.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关', q: r.q, a: r.answer, time: new Date().toLocaleString() });
+        book.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关', q: r.q, a: r.answer, time: new Date().toLocaleString(), svg: r.svg || null });
         added++;
       });
       if (added) {
@@ -2086,7 +2090,7 @@
     stage.querySelectorAll('button[data-wi]').forEach(function (b) {
       b.addEventListener('click', function () {
         var r = wrongs[+b.getAttribute('data-wi')];
-        Tutor.openFor({ q: r.q, answer: r.answer, student: r.student, exp: r.exp, topic: r.topic }, true);
+        Tutor.openFor({ q: r.q, answer: r.answer, student: r.student, exp: r.exp, topic: r.topic, svg: r.svg || null }, true);
       });
     });
     document.getElementById('tf-again').addEventListener('click', function () { startFocus(f.key); });
@@ -2116,7 +2120,8 @@
         var q = (item.querySelector('.wb-q') || {}).textContent || '';
         var a = (item.querySelector('.wb-a div') || {}).textContent || '';
         var t = (item.querySelector('.wb-type') || {}).textContent || '错题讲解';
-        Tutor.openFor({ q: q.trim(), answer: a.trim(), topic: t }, true);
+        var fig = item.querySelector('.wb-fig svg');
+        Tutor.openFor({ q: q.trim(), answer: a.trim(), topic: t, svg: fig ? fig.outerHTML : null }, true);
       });
       top.appendChild(b);
     });

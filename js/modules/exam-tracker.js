@@ -1,5 +1,5 @@
 /* ==========================================================
-   v97 · 考试成绩 / 试卷错题 / 趋势分析（试卷照片可交给小狐狸流式语音讲解）
+   v98 · 考试成绩 / 试卷错题 / 趋势分析（试卷照片可交给小狐狸流式语音讲解）
    - 上传试卷照片可一键让小狐狸视觉识别错题，自动回填错题表，核对后保存
    - 提交时自动把本卷错题按科目整理进错题本（带知识点/正解、同题干去重），无需再点趋势页按钮
    - 趋势图上的分数点可点击下钻：本次考试信息 + 关联的单元试卷 / 照片 / 错题
@@ -26,7 +26,7 @@
 
   function profileId() { try { return (typeof PROFILE_ID !== 'undefined') ? PROFILE_ID : 'elsa'; } catch (e) { return 'elsa'; } }
   /* 与首页向日葵中心一致的蜡笔彩绘卡通形象 */
-  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=97'; }
+  function coreFace() { return (profileId() === 'shawn' ? './assets/shawn-core.png' : './assets/elsa-core.png') + '?v=98'; }
   function key() { return KEY + '::' + profileId(); }
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)

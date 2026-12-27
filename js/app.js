@@ -328,7 +328,7 @@
     if (wrongBook.some(w => w.typeId === typeId && w.q === p.q)) return;
     const meta = { typeId: typeId, typeTitle: p.title, q: p.q };
     wrongBook.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId, typeTitle: p.title,
-      subject: subjectOf(meta), topic: p.title, q: p.q, a: p.a, time: new Date().toLocaleString() });
+      subject: subjectOf(meta), topic: p.title, q: p.q, a: p.a, time: new Date().toLocaleString(), svg: p.svg || null });
     saveWrongBook(); updateAddedMarks(); updateWrongBadge(); toast('已加入错题本');
   }
   /* 小狐狸逐题闯关：本轮错题批量收进错题本。
@@ -345,7 +345,7 @@
         typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关',
         subject: r.subject || subjectOf({ typeId: 'tutor', typeTitle: r.topic, q: r.q }),
         topic: r.topic || '小狐狸闯关',
-        q: r.q, a: r.answer, time: new Date().toLocaleString()
+        q: r.q, a: r.answer, time: new Date().toLocaleString(), svg: r.svg || null
       });
       added++;
     });
@@ -401,6 +401,7 @@
     wrongBook.forEach(function (w, i) {
       html += '<div class="pitem"><div class="ptag">' + escapeHtml(w.typeTitle || '') + '</div>'
         + '<div class="pq">' + (i + 1) + '、' + escapeHtml(w.q) + '</div>'
+        + (w.svg ? '<div class="pfig">' + w.svg + '</div>' : '')
         + '<div class="pa">答案：' + escapeHtml(w.a == null ? '' : w.a) + '</div></div>';
     });
     return html;
@@ -1004,6 +1005,7 @@
           + '<button class="wb-similar-btn" onclick="window.Tutor && window.Tutor.practiceSimilar(\'' + w.id + '\')">🔁 举一反三</button>'
           + '<button class="wb-del" onclick="removeWrong(\'' + w.id + '\')">删除</button></div>'
           + '<div class="wb-q">' + escapeHtml(w.q) + '</div>'
+          + (w.svg ? '<div class="wb-fig">' + w.svg + '</div>' : '')
           + '<details class="wb-a"><summary>答案</summary><div>' + escapeHtml(w.a) + '</div></details></div>';
       });
       html += '</div>';
@@ -4303,7 +4305,7 @@
       return p ? { q: p.q, a: p.a, title: t.title } : null;
     }
     const g = GENERIC_REG[typeId];
-    if (g && g.items[i]) return { q: g.items[i].q, a: g.items[i].a, title: g.title };
+    if (g && g.items[i]) return { q: g.items[i].q, a: g.items[i].a, title: g.title, svg: g.items[i].svg || null };
     return null;
   }
 
@@ -4635,7 +4637,7 @@ function reciteBodyHTML(cfg) {
     const gid = prefix + '-' + t.id;
     const items = genFromPool(SHAWN_POOLS[t.pool], 10);
     shawnKeys[gid] = items.map(function (it) { return it.key; });
-    regGeneric(gid, t.title, items.map(function (it) { return { q: it.q, a: it.ans }; }));
+    regGeneric(gid, t.title, items.map(function (it) { return { q: it.q, a: it.ans, svg: it.svg || null }; }));
     let html = '<h2><span class="num">' + ti + '</span>' + escapeHtml(t.title) + ' <span class="badge">' + escapeHtml(t.grade || t.badge || '') + '</span></h2>';
     const _poolTip = SHAWN_POOL_TIPS[t.pool] || '';
     if (_poolTip) html += '<p class="sec-tip">📘 ' + escapeHtml(_poolTip) + '</p>';
@@ -5178,7 +5180,7 @@ function reciteBodyHTML(cfg) {
   function syncBoot() { try { if (window.CloudSync) window.CloudSync.boot(); } catch (e) {} }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = '2026-12-27 v97 发版前自动快照+一键恢复历史数据(不清历史数据)'
+  var BUILD_TAG = '2026-12-27 v98 修复中考图形题在闯关/错题本/小狐狸讲解里只剩文字描述'
   window.__BUILD_TAG = BUILD_TAG;
 
   /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====
@@ -5285,7 +5287,7 @@ function reciteBodyHTML(cfg) {
     const nodes = root.nodeType === 3 ? [root] : [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     nodes.forEach(node => {
-      if (!node.parentElement || node.parentElement.closest('script,style,.art-icon,#wb-print,ol.problems,.calc-item,.vcol,.answer-list,.reveal,.wb-q,.wb-a,.log-body,.scratch-tools,.st-mini,.st-mode')) return;
+      if (!node.parentElement || node.parentElement.closest('script,style,.art-icon,#wb-print,ol.problems,.calc-item,.vcol,.answer-list,.reveal,.wb-q,.wb-a,.wb-fig,.tf-fig,.tu-ctx-fig,.geofig,.log-body,.scratch-tools,.st-mini,.st-mode')) return;
       const value = node.nodeValue;
       pattern.lastIndex = 0;
       if (!pattern.test(value)) return;

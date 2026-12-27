@@ -277,6 +277,8 @@
   #wb-print .pitem { border: 1px solid #ddd; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; page-break-inside: avoid; }
   #wb-print .ptag { color: #d97ba6; font-size: 12px; }
   #wb-print .pq { font-size: 17px; margin: 4px 0; }
+  #wb-print .pfig { margin: 6px 0; padding: 6px; border: 1px dashed #ddd; border-radius: 10px; text-align: center; }
+  #wb-print .pfig svg { display: inline-block; max-width: 100%; height: auto; }
   #wb-print .pa { color: #444; }
   #wb-print-back {
     display: block;
@@ -311,6 +313,8 @@
   .wb-time { flex: 1; }
   .wb-del { border: none; background: none; color: #c0392b; cursor: pointer; font-size: 12px; }
   .wb-q { font-size: 15px; margin: 2px 0; }
+  .wb-fig { margin: 6px 0; padding: 6px; border: 2px dashed #ecd9b4; border-radius: 12px; background: #fffdf7; display: flex; justify-content: center; }
+  .wb-fig svg { display: block; max-width: 100%; height: auto; }
   details.wb-a summary { cursor: pointer; color: #d97ba6; font-size: 13px; list-style: none; user-select: none; }
   details.wb-a summary::before { content: "▸ "; }
   details.wb-a[open] summary::before { content: "▾ "; }
