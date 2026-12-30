@@ -1,0 +1,390 @@
+/* ==========================================================
+   ELSA v56 · 全局蜡笔涂鸦皮肤
+   在 tutor.css / parent-board.css 之后加载，把子页面、答疑抽屉、
+   家长看板、错题本、跟读面板、设置面板全部统一到彩铅手绘风。
+   只改颜色 / 描边 / 圆角 / 阴影 / 字体，不改尺寸、定位与任何业务逻辑。
+   ========================================================== */
+
+/* ---- 1. 令牌：覆盖 app.css 与 tutor.css 在 :root 定义的旧色 ---- */
+body.ux-on {
+  --tu-green: #f0b23c; --tu-green-dark: #c98c22; --tu-green-soft: #fff0cd;
+  --tu-blue: #7fb6e6; --tu-blue-dark: #5d94c9; --tu-blue-soft: #e9f4fd;
+  --tu-yellow: #ffd45e; --tu-red: #e88181; --tu-red-soft: #ffefed;
+  --tu-ink: #4a3b2a; --tu-muted: #9b8567; --tu-line: #ecd9b4;
+  --tu-paper: #fffdf5; --tu-bg: #fff8e9; --tu-r: 18px;
+  --purple: #e0a33a; --pink: #eaa0a6; --ice: #eaa0a6; --sun: #e0a33a;
+  --ink: #4a3b2a; --muted: #9b8567; --line: #ecd9b4; --card: #fffdf5; --bg: #fffcf2;
+  --bg2: #fff8e9;
+}
+
+/* ---- 2. 涂鸦装饰：淡淡的手绘星星 / 波浪 / 云 / 短笔触，铺在纸上 ---- */
+body.ux-on::before {
+  content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  opacity: .17; background-repeat: repeat; background-size: 620px 620px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='620' height='620' viewBox='0 0 620 620'%3E%3Cg fill='none' stroke='%23d3a862' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M70 70 l9 -19 9 19 -19 -10 20 0z'/%3E%3Cpath d='M300 40 q16 -14 32 0 q16 14 32 0'/%3E%3Cpath d='M520 110 q12 -12 24 0 q12 12 24 0'/%3E%3Cpath d='M120 210 q18 -16 36 0 q18 16 36 0'/%3E%3Cpath d='M430 230 l8 -17 8 17 -17 -9 18 0z'/%3E%3Cpath d='M40 350 c0 -14 12 -20 22 -16 c4 -14 24 -14 28 2 c12 -4 20 6 16 16 z'/%3E%3Cpath d='M250 400 q14 -13 28 0 q14 13 28 0'/%3E%3Cpath d='M540 420 l7 -15 7 15 -15 -8 16 0z'/%3E%3Cpath d='M170 520 q18 -16 36 0 q18 16 36 0'/%3E%3Cpath d='M390 560 c0 -12 10 -17 19 -14 c4 -12 21 -12 24 2 c10 -3 17 5 14 14 z'/%3E%3Ccircle cx='215' cy='120' r='3'/%3E%3Ccircle cx='480' cy='330' r='3'/%3E%3Ccircle cx='90' cy='460' r='3'/%3E%3Ccircle cx='350' cy='290' r='2.5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* ---- 3. 所有主要容器：奶油纸 + 彩铅斜排线 + 手绘不规则边 ---- */
+body.ux-on :is(.card, .listen-card, .listen-hero, .listen-player, .module-card, .calc-item,
+  .modal-panel, .settings-panel, .gg-panel, .tu-panel, .pb-box, .pb-card, .pb-kpi,
+  .tf-card, .tf-summary, .shadow-panel, .wb-item, .task-card, .garden-card, .star-jar,
+  .calendar-card, .ximalaya-card, .eng-board, .pts-summary, .pts-table, .mod-body,
+  .ai-result, .ai-draft, .log-item, .chore-item, .flash-item, .mult-card, .tf-advice) {
+  background-color: #fffdf5;
+  background-image: repeating-linear-gradient(112deg, rgba(224,180,100,.055) 0 1px, transparent 1px 6px);
+  border: 2.5px solid #e7cd9f;
+  border-radius: 18px 22px 16px 20px / 20px 16px 22px 18px;
+  box-shadow: 0 5px 0 rgba(214,178,110,.26), 0 10px 22px rgba(158,116,58,.10);
+  color: #4a3b2a;
+}
+body.ux-on .tu-panel { border-left-width: 2.5px; box-shadow: -8px 0 32px rgba(158,116,58,.18); }
+body.ux-on .pb-box { box-shadow: 0 6px 0 rgba(214,178,110,.35), 0 22px 50px rgba(120,85,40,.22); }
+body.ux-on .modal-panel { box-shadow: 0 6px 0 rgba(214,178,110,.32), 0 20px 50px rgba(120,85,40,.24); }
+body.ux-on #parent-board { background: rgba(120, 90, 50, .30); }
+body.ux-on #tutor-drawer { background: rgba(120, 90, 50, .28); }
+body.ux-on .modal-backdrop { background: rgba(120, 90, 50, .30); }
+
+/* ---- 4. 标题、分隔线、辅助文字 ---- */
+body.ux-on :is(.page-title, .card-head, .modal-head h2, .pb-head h2, .pb-card h3,
+  .tu-head-txt b, .listen-title, .sh-title, .tf-title, .section-label, .gg-head, .sp-head) { color: #40331f; }
+body.ux-on :is(.card-head, .modal-head, .pb-head, .tu-head, .sh-head, .tu-inputbar) { border-color: #ecd9b4; border-bottom-style: dashed; }
+body.ux-on :is(.hint, .pb-sub, .sp-version, .tu-head-txt span, .gg-tip) { color: #9b8567; }
+body.ux-on .score, body.ux-on .sec-score { color: #b0791f; }
+body.ux-on .right { color: #6da05f !important; }
+body.ux-on .wrong { color: #dc8b86 !important; }
+body.ux-on .reveal { background: #fff3cf !important; border-color: #ecd08c !important; color: #8a6414 !important; }
+body.ux-on .mark { background: #fff0cd !important; color: #8a6414 !important; }
+
+/* ---- 5. 蜡笔按钮：圆角胶囊 + 下方 3px 蜡笔阴影 ---- */
+body.ux-on :is(.controls button, .primary-btn, .task-btn, .modal-actions button,
+  .modal-foot button, .modal-close, .sp-item, .gg-row button, .q-grade-btn, .qg-group-btn,
+  .ph-grade-btn, .pb-btn, .pb-close, .tf-btn, .tu-head-btn, .sh-btn, .sh-btn-play,
+  .sh-btn-rec, .sh-btn-cmp, .sh-btn-done, .listen-done-btn, .listen-back, .tabbar button,
+  .refresh, .add-wrong, .mult-result-btns button, .tf-opt, .tf-actions button,
+  .tu-voicebar button, .tu-chips button, .tu-inputbar button, .ph-all button,
+  .wb-tutor-btn, .gg-btn, .fs-btn, .ai-field button) {
+  font-family: inherit; font-weight: 900;
+  background-color: #fffaf0; color: #51412c;
+  background-image: repeating-linear-gradient(112deg, rgba(255,255,255,.38) 0 2px, transparent 2px 6px);
+  border: 2px solid #e6cfa4; border-bottom-width: 3px; border-radius: 999px;
+  box-shadow: 0 3px 0 rgba(200,165,105,.38);
+  transition: transform .16s, box-shadow .16s, filter .16s;
+}
+body.ux-on :is(.controls button, .primary-btn, .task-btn, .modal-actions button,
+  .modal-foot button, .modal-close, .gg-row button, .q-grade-btn, .qg-group-btn,
+  .ph-grade-btn, .pb-btn, .tf-btn, .tu-head-btn, .sh-btn, .listen-done-btn,
+  .tabbar button, .refresh, .add-wrong, .tf-opt, .tu-voicebar button, .tu-chips button,
+  .tu-inputbar button, .sp-item, .fs-btn):hover {
+  transform: translateY(-2px); filter: brightness(1.03);
+  box-shadow: 0 5px 0 rgba(200,165,105,.38);
+}
+body.ux-on :is(.controls button, .primary-btn, .task-btn, .tf-btn, .tu-inputbar button):active {
+  transform: translateY(2px); box-shadow: 0 1px 0 rgba(200,165,105,.38);
+}
+body.ux-on .sp-item { border-radius: 16px; text-align: left; }
+body.ux-on .modal-close { border-radius: 50%; padding: 4px 11px; }
+body.ux-on :is(.controls button.primary, .primary-btn, .task-btn.primary,
+  .modal-foot button.primary, .mult-result-btns button.primary, .tf-btn.green,
+  .tf-btn.green.ink, .tu-inputbar button:not(.tu-mic)) {
+  background-color: #ffd45e; background-image: repeating-linear-gradient(112deg, rgba(255,255,255,.30) 0 2px, transparent 2px 6px);
+  border-color: #e6bb54; color: #4b381b; box-shadow: 0 3px 0 #d1a13a;
+}
+body.ux-shawn :is(.controls button.primary, .primary-btn, .task-btn.primary,
+  .modal-foot button.primary, .mult-result-btns button.primary) {
+  background-color: #9ccbf2; border-color: #83b3e0; color: #2c4a68; box-shadow: 0 3px 0 #6fa9d8;
+}
+body.ux-on .pb-close { background-color: #ffd45e; border-color: #e6bb54; color: #4b381b; box-shadow: 0 3px 0 #d1a13a; }
+body.ux-on :is(.q-grade-btn, .qg-group-btn) { background-color: #eaf6e3; border-color: #c6dfb8; color: #4c6b3e; box-shadow: 0 3px 0 rgba(150,190,130,.5); }
+body.ux-on .tu-inputbar .tu-mic { background-color: #e9f4fd; border-color: #b7d5ef; color: #3f6f9f; box-shadow: 0 3px 0 rgba(130,180,220,.5); }
+body.ux-on .tu-head-btn.on, body.ux-on .tu-voicebar button.on { background-color: #fff0cd; border-color: #e6bb54; color: #8a6414; }
+
+/* ---- 6. 输入框 / 答案框 / 下拉：奶油纸 + 手绘虚线边 ---- */
+body.ux-on :is(input, select, textarea, .ans-input, .vinput, .tf-input,
+  .ai-field input, .ai-field select, .ai-field textarea, .tu-inputbar input, .log-form input) {
+  background-color: #fffaf0; color: #4a3b2a;
+  border: 2px dashed #e5cfa4; border-radius: 14px;
+  font-family: inherit; font-weight: 800;
+}
+body.ux-on .ans-input, body.ux-on .vinput { text-align: center; font-size: 19px; }
+body.ux-on :is(input, select, textarea):focus { outline: none; border-color: #e6bb54; box-shadow: 0 0 0 3px rgba(255,212,94,.35); }
+body.ux-on .ai-field select { border-radius: 12px; }
+body.ux-on .tu-inputbar { background-color: #fff8e9; }
+
+/* ---- 7. 小狐狸答疑：手绘气泡 / 纸抽屉 / 蜡笔 FAB ---- */
+body.ux-on .tu-msgs { background-color: #fffaf0; }
+body.ux-on .tu-msg { border-radius: 18px 20px 16px 22px / 20px 16px 22px 18px; font-family: inherit; }
+body.ux-on .tu-msg.ai { background: #fff6df; border: 2px solid #ecd08c; border-bottom-width: 3px; color: #4a3b2a; }
+body.ux-on .tu-msg.me { background: #e9f4fd; border: 2px solid #b7d5ef; border-bottom-width: 3px; color: #35597d; }
+body.ux-on .tu-msg.sys { background: #fff0cd; border: 2px solid #eed49b; color: #8a6414; border-radius: 999px; }
+body.ux-on .tu-msg.err { background: #ffefed; border-color: #efc2bd; color: #b35a52; }
+body.ux-on .tu-msg .tu-badge { background: #fff0cd; color: #8a6414; border-radius: 999px; }
+body.ux-on .tu-chips button { background-color: #fff6df; border-color: #ecd08c; color: #8a6414; }
+body.ux-on .tu-ctx, body.ux-on .tf-kicker { color: #9b8567; }
+body.ux-on #tutor-fab {
+  background: #ffd45e; color: #4b381b; border: 2px solid #e6bb54;
+  box-shadow: 0 4px 0 #d1a13a, 0 8px 18px rgba(158,116,58,.22);
+  font-family: inherit;
+}
+body.ux-on #tutor-fab img { background: #fffaf0; border: 2px solid #e6cfa4; }
+body.ux-on #tutor-fab .tu-pulse { background: #f6a6ac; border-color: #fffaf0; }
+body.ux-on .tf-progress, body.ux-on .tu-head { background-color: #fffdf5; }
+
+/* ---- 8. 家长看板：奶油纸 + 蜡笔色块 ---- */
+body.ux-on .pb-head img { background: #fff0cd; border: 2px solid #e6bb54; box-shadow: 0 3px 0 rgba(214,178,110,.35); }
+body.ux-on .pb-kpi b { color: #c07d22; }
+body.ux-on .pb-kpi.hot b { color: #dc8b62; }
+body.ux-on .pb-kpi.ok b { color: #6da05f; }
+body.ux-on .pb-kpi span, body.ux-on .pb-wlab, body.ux-on .pb-card h3 em, body.ux-on .pb-goals li { color: #9b8567; }
+body.ux-on .pb-bar, body.ux-on .pb-wbar { background: #f3e6c9; }
+body.ux-on .pb-bar i { background: linear-gradient(90deg, #ffd45e, #f0a86a); }
+body.ux-on .pb-wbar.has { background: linear-gradient(180deg, #9ccbf2, #6fa9d8); }
+body.ux-on .pb-wbar.today { background: linear-gradient(180deg, #ffd45e, #f0a04a); }
+body.ux-on .pb-goals li .tick { border-color: #e5cfa4; border-radius: 7px; }
+body.ux-on .pb-goals li.done { color: #6da05f; }
+body.ux-on .pb-goals li.done .tick { background: #a9d99c; border-color: #94c58a; color: #fff; }
+body.ux-on .pb-day { border-radius: 10px; }
+body.ux-on .pb-cal-grid .pb-day.today { border-color: #e6a84e; }
+body.ux-on .pb-dots i { background: #ffd45e; }
+body.ux-on .pb-rules, body.ux-on .pb-table { color: #6f5a3e; }
+body.ux-on .pb-chip { background: #fff0cd; border-color: #eed49b; color: #8a6414; border-radius: 999px; }
+
+/* ---- 9. 跟读 / 绘本 / 题目卡内的小色块 ---- */
+body.ux-on :is(.listen-item, .listen-grid > *, .listen-card, .sh-row, .ls-bilingual, .ls-sent-wrap) {
+  background-color: #fffdf5;
+}
+body.ux-on .sh-row.on { background: #fff0cd; border-color: #eed49b; }
+body.ux-on .sh-en { color: #40331f; }
+body.ux-on .sh-zh { color: #9b7a3c; }
+body.ux-on .sh-no, body.ux-on .num, body.ux-on .badge, body.ux-on .tag {
+  background: #ffd45e; border-color: #e6bb54; color: #4b381b; border-radius: 999px;
+}
+body.ux-on .wb-badge { background: #f6a6ac; color: #fff; }
+body.ux-on .bar, body.ux-on .points-bar, body.ux-on .mult-progress, body.ux-on .sh-progress, body.ux-on .tf-progress > div { background: #f3e6c9; }
+body.ux-on .bar i, body.ux-on .points-bar i, body.ux-on .tf-bar, body.ux-on .sh-progress i { background: linear-gradient(90deg, #ffd45e, #f0a86a); }
+body.ux-on .cal-day, body.ux-on .pb-day { background: #fff7e6; border-color: #ecd9b4; }
+body.ux-on .cal-day.today { border-color: #e6a84e; }
+body.ux-on .cal-dots i { background: #ffd45e; }
+body.ux-on .goal-list li.done .tick, body.ux-on .chore-item.done .tick { background: #a9d99c; border-color: #94c58a; }
+body.ux-on .mc-opt, body.ux-on .tf-opt { border-radius: 14px; }
+body.ux-on .mc-opt.sel { background: #ffd45e; border-color: #e6bb54; color: #4b381b; }
+body.ux-on .toc { background: #fff8e9; border: 2px dashed #e5cfa4; border-radius: 18px; }
+body.ux-on .log-form label, body.ux-on .ai-field label { color: #6f5a3e; }
+body.ux-on .gg-tip, body.ux-on .sec-tip, body.ux-on .mult-tip { background: #fff6df; border-color: #ecd08c; color: #8a6414; border-radius: 14px; }
+
+/* ---- 10. 顶部固定圆钮与悬浮批改面板，跟纸感统一 ---- */
+body.ux-on .top-actions .fs-btn { background: #fffaf0; color: #7d6444; border: 2px solid #e8cfa2; box-shadow: 0 3px 0 rgba(190,150,90,.25); }
+body.ux-on .settings-panel, body.ux-on .gg-panel { background-color: #fffdf5; border-color: #e7cd9f; }
+body.ux-on .gg-head { color: #40331f; }
+
+/* ---- 11. 残留的蓝色文字 / 蓝色主按钮，统一到琥珀棕与蜡笔黄 ---- */
+body.ux-on :is(.listen-today-h, .listen-sec h3, .listen-sec .ls-row b, .listen-title,
+  .ph-all summary, .ph-all-ol .ph-en, .mod-toolbar .st-mode.active,
+  .scratch-tools .st-mini.active, .gg-row button, .sec-tip, .ximalaya-card .xm-title,
+  .lp-more summary, .listen-player button, .listen-player .lp-sel, .listen-back button,
+  .log-book, .log-date, .log-meta, .wb-q, .wb-type, .pb-cal-head, .pb-wd,
+  #build-badge b, #build-badge button, .listen-item small, .listen-item span,
+  .listen-item b, .listen-grid small) { color: #6f5a3e; }
+body.ux-on :is(.ls-text, .listen-zh, .wb-empty, .pts-rules, .pb-table, .pb-rules) { color: #6f5a3e; }
+body.ux-on .listen-zh { background: #fff8e9; border: 2px dashed #ecd9b4; border-radius: 14px; }
+body.ux-on :is(.listen-player button.pri, .grade-bar button.active, .gg-row button.pri,
+  .ph-grade-btn, .gg-btn.on, .mod-toolbar .st-mode.active, .scratch-tools .st-mini.active) {
+  background: #ffd45e; border-color: #e6bb54; color: #4b381b;
+  box-shadow: 0 3px 0 #d1a13a;
+}
+body.ux-on :is(.listen-item, .listen-grid > *, .listen-card, .sh-row, .ls-bilingual) { border-radius: 16px; }
+body.ux-on .listen-player, body.ux-on .listen-sec, body.ux-on .listen-back { background-image: none; }
+
+/* ---- 12. 乘法口诀等内嵌模块的紫色 / 蓝色切换按钮 ---- */
+body.ux-on :is(.mult-ver, .mult-tab, .mult-version-tabs button, .mult-options button,
+  .mult-game button, .mult-result-btns button, .mult-row-play button, .mult-play-bar button) {
+  background: #fffaf0;
+  background-image: repeating-linear-gradient(112deg, rgba(255,255,255,.38) 0 2px, transparent 2px 6px);
+  border: 2px solid #e6cfa4; border-bottom-width: 3px; border-radius: 999px;
+  color: #51412c; box-shadow: 0 3px 0 rgba(200,165,105,.38);
+  font-family: inherit; font-weight: 900;
+}
+body.ux-on :is(.mult-ver.active, .mult-tab.active) {
+  background: #ffd45e; border-color: #e6bb54; color: #4b381b; box-shadow: 0 3px 0 #d1a13a;
+}
+body.ux-on .toc .links button, body.ux-on .toc .links a {
+  background: #fffaf0; border: 2px solid #e6cfa4; border-radius: 999px; color: #51412c;
+}
+body.ux-on :is(.mult-table-title, .mult-row-title, .mult-row-note, .mult-question, .mult-tip) { color: #6f5a3e; }
+
+/* ---- 13. 家长看板：全部打卡记录可滚动 + 数据自检提示 ---- */
+.pb-table-scroll { max-height: 300px; overflow-y: auto; overflow-x: auto; border: 2px dashed #e5cfa4; border-radius: 14px; }
+.pb-table-scroll .pb-table th { position: sticky; top: 0; background: #fffaf0; z-index: 1; }
+.pb-diag { margin-top: 10px; font-size: 12px; font-weight: 800; color: #8a7659; line-height: 1.7; }
+
+/* ---- 14. 跟读面板：全部跟读完成后解锁「听完整篇」 ---- */
+.sh-all {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 10px 0 12px; padding: 10px 12px;
+  border: 2px dashed #e5cfa4; border-radius: 16px; background: rgba(255, 250, 240, .78);
+}
+.sh-all.unlocked { border-color: #e9b94e; background: #fff6d9; }
+.sh-all.compact, .sh-my.compact { padding: 6px 10px; justify-content: flex-end; }
+.sh-all-txt:empty, .sh-my-txt:empty { display: none; }
+.sh-all-txt { font-size: 12.5px; font-weight: 800; color: #8a7659; line-height: 1.6; }
+.sh-all.unlocked .sh-all-txt { color: #7a5a20; }
+.sh-all-btn {
+  border: 2px solid #d9c6a4; background: #fffaf0; color: #8a7659;
+  border-radius: 999px; padding: 7px 16px; font-family: inherit; font-size: 13px; font-weight: 900;
+  cursor: pointer; box-shadow: 2px 3px 0 #e5d3ae; white-space: nowrap;
+}
+.sh-all-btn.locked { opacity: .85; }
+.sh-all-btn.unlocked {
+  border-color: #c9902c; background: #ffd767; color: #5b4218;
+  box-shadow: 2px 3px 0 #c9902c; animation: shAllPop .5s ease-out;
+}
+.sh-all-btn:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 #c9902c; }
+@keyframes shAllPop { 0% { transform: scale(.85); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
+/* ---- 14b. 跟读面板：录完后把自己每句录音连起来完整听一遍 ---- */
+.sh-my {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 10px 12px;
+  border: 2px dashed #ecd7b4; border-radius: 16px; background: rgba(255, 250, 240, .6);
+}
+.sh-my.playing { border-color: #e9b94e; background: #fff6d9; }
+.sh-my-txt { font-size: 12.5px; font-weight: 800; color: #8a7659; line-height: 1.6; }
+.sh-my.playing .sh-my-txt { color: #7a5a20; }
+.sh-my-btn {
+  border: 2px solid #d9c6a4; background: #fffaf0; color: #8a7659;
+  border-radius: 999px; padding: 7px 16px; font-family: inherit; font-size: 13px; font-weight: 900;
+  cursor: pointer; box-shadow: 2px 3px 0 #e5d3ae; white-space: nowrap;
+}
+.sh-my-btn.locked { opacity: .75; }
+.sh-my-btn.ready {
+  border-color: #d68f6b; background: #ffdcb8; color: #6a4327;
+  box-shadow: 2px 3px 0 #d68f6b;
+}
+.sh-my-btn.playing {
+  border-color: #c9902c; background: #ffd767; color: #5b4218;
+  box-shadow: 2px 3px 0 #c9902c; animation: shAllPop .5s ease-out;
+}
+.sh-my-btn:active { transform: translate(1px, 2px); box-shadow: 1px 1px 0 #c9902c; }
+.sh-my-clear {
+  border: 0; background: none; color: #a08a68; font-family: inherit;
+  font-size: 12px; font-weight: 800; cursor: pointer; padding: 4px 6px;
+}
+.sh-my-clear:active { transform: translate(1px, 2px); }
+.sh-row.my-playing { border-color: #e9b94e; background: #fff6d9; box-shadow: 0 0 0 2px rgba(233, 185, 78, .3); }
+body.ux-on .sh-progress { background: none; color: #8a7659; font-weight: 800; }
+
+/* ---- 15. 卡通形象随打卡进度沿 S 形路径逐站前进 ---- */
+.hd-mascot {
+  transition: left .85s cubic-bezier(.34, 1.15, .64, 1), top .85s cubic-bezier(.34, 1.15, .64, 1);
+}
+.hd-mascot.hd-hop { animation: hdMascotHop .85s ease-out; }
+@keyframes hdMascotHop {
+  0%   { transform: translate(-50%, -50%) rotate(0); }
+  28%  { transform: translate(-50%, -76%) rotate(-7deg); }
+  58%  { transform: translate(-50%, -58%) rotate(5deg); }
+  100% { transform: translate(-50%, -50%) rotate(0); }
+}
+.hd-step-label {
+  position: absolute; z-index: 5; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 5px 12px; border: 2px dashed #e3bd68; border-radius: 999px;
+  background: #fff8dd; box-shadow: 2px 3px 0 rgba(214, 176, 100, .4);
+  color: #6b5324; white-space: nowrap; pointer-events: none;
+  transition: left .85s cubic-bezier(.34, 1.15, .64, 1), top .85s cubic-bezier(.34, 1.15, .64, 1);
+}
+.hd-step-label b { font-size: 12.5px; font-weight: 900; }
+.hd-step-label span { font-size: 10.5px; font-weight: 800; opacity: .72; }
+/* 已打卡站点打勾、当前站点描边 */
+#hd-trail [data-station].hd-station-done::after {
+  content: "✓"; position: absolute; top: -13px; right: -9px;
+  width: 26px; height: 26px; line-height: 23px; text-align: center;
+  border: 2px solid #d0a63c; border-radius: 50%;
+  background: #ffd767; color: #5b4218; font-size: 15px; font-weight: 900;
+  box-shadow: 1px 2px 0 rgba(190, 145, 50, .45); pointer-events: none;
+}
+#hd-trail [data-station].hd-station-current {
+  outline: 3px dashed #e9b744; outline-offset: 6px; border-radius: 16px;
+}
+
+/* ---- 16. 小狐狸答疑：圆形 🦊 按钮（去掉文字，iPad 可用宽度更大） ---- */
+body.ux-on #tutor-fab {
+  width: 60px; height: 60px; padding: 0; gap: 0;
+  justify-content: center; align-items: center; border-radius: 50%;
+  border: 2px solid #e6bb54; box-shadow: 0 4px 0 #d1a13a, 0 8px 18px rgba(158,116,58,.22);
+}
+body.ux-on #tutor-fab img { width: 46px; height: 46px; }
+body.ux-on #tutor-fab .tu-pulse { top: -1px; right: -1px; }
+@media (max-width: 640px) {
+  body.ux-on #tutor-fab { width: 54px; height: 54px; }
+  body.ux-on #tutor-fab img { width: 42px; height: 42px; }
+}
+
+/* ---- 17. iPad / 大屏：整体布局放宽，蜡笔组件同步放大 ---- */
+@media (min-width: 768px) {
+  body.ux-on .wrap { max-width: 1180px; padding: 20px 40px 120px; }
+  body.ux-on .page:not(#page-dashboard) { padding: 26px 36px; }
+  body.ux-on .hd-flower, body.ux-on .hd-flower-seeds { max-width: 620px; }
+  body.ux-on .hd-trail { max-width: 500px; height: 980px; }
+  body.ux-on .ux-focus-grid { grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; }
+  body.ux-on .top-actions { right: 26px; }
+}
+@media (min-width: 1024px) {
+  body.ux-on .wrap { max-width: 1340px; padding: 22px 52px 130px; }
+  body.ux-on .hd-flower, body.ux-on .hd-flower-seeds { max-width: 660px; }
+  body.ux-on .hd-trail { max-width: 560px; height: 1040px; }
+  body.ux-on .ux-focus-grid { grid-template-columns: minmax(0, 1fr) 380px; }
+}
+
+/* ---- 18. 蜡笔彩铅风格收尾：清掉最后一批冷蓝 / 紫灰 / 黑边 / 深底 ---- */
+body.ux-on :is(.ux-eyebrow, .ux-links, .ux-links span, .li-t, .xm-note, .xm-link, .xm-link span,
+  .intro, .q, .q-text, .toggle, .st-mode, .refresh button, .listen-player .lp-note,
+  .listen-player .lp-lab, .listen-player .lp-time, .mult-question, .mult-row-title,
+  .mult-row-note, .oral-list, .flash-item summary, .ai-field, .wb-a summary, .wb-empty) {
+  color: #6f5a3e;
+}
+body.ux-on :is(.vrow.op, details.answers summary, .add-wrong, .wb-type, .wb-a summary,
+  .goal-num, .goal-note a, .task-timer, .pts-stat b, .sec-score, .jar-today, .log-stat,
+  .ph-all summary, .ph-all-group, .listen-today-h, .listen-sec h3, .listen-sec .ls-row b,
+  .listen-player button, .listen-player .lp-sel, .listen-back button, .listen-item .li-t,
+  .grade-bar button, .ph-grade-btn, .gg-head, .modal-head h2, .card-head, .page-title,
+  .task-title, .log-book, .cal-head, .cal-num, .pts-rules h3, .pts-history h3) {
+  color: #8a6414;
+}
+body.ux-on :is(.ux-card.ux-blue, section.mod, section.type) {
+  background-color: #fffdf5;
+  background-image: repeating-linear-gradient(112deg, rgba(224,180,100,.055) 0 1px, transparent 1px 6px);
+  border: 2.5px solid #e7cd9f;
+  border-radius: 18px 22px 16px 20px / 20px 16px 22px 18px;
+  box-shadow: 0 5px 0 rgba(214,178,110,.26), 0 10px 22px rgba(158,116,58,.10);
+}
+body.ux-on :is(.controls button, .primary-btn, .task-btn, .modal-actions button,
+  .mod-toolbar button, .refresh button, .points-bar button, .grade-bar button):hover {
+  border-color: #e6bb54; color: #8a6414;
+}
+body.ux-on :is(.vmk, .vcol .vmk, input.vmk, .ans-input:focus, .st-mini.st-wipe,
+  button.st-mini.st-mode, .st-mini.st-mode, .listen-player .lp-seg) {
+  border: 2px dashed #e5cfa4; background-color: #fffaf0; color: #51412c;
+}
+body.ux-on #toast {
+  background: #fff6df; color: #5b4218; border: 2.5px solid #e9b94e;
+  box-shadow: 0 4px 0 #d1a13a, 0 10px 22px rgba(158,116,58,.18);
+  font-weight: 900; font-family: inherit;
+}
+body.ux-on .ux-links span:hover { color: #a55f1d; }
+body.ux-on .ux-step-label, body.ux-on .hd-step-label { color: #6b5324; }
+
+/* ---- 19. 最后一轮：设置项 / 工具条 / 家长看板日历的蓝灰字与蓝底 ---- */
+body.ux-on :is(.sp-item b, .sp-head, .sp-item small, .mod-toolbar button,
+  .refresh button, .pb-sub, .pb-wlab, .pb-day, .pb-rules, .pb-table, .pb-card h3 em) {
+  color: #6f5a3e;
+}
+body.ux-on .sp-item:hover { background: #fff6df; }
+body.ux-on .pb-day { background: #fff7e6; border-color: #ecd9b4; color: #6f5a3e; }
+body.ux-on .pb-day.done { background: #e8f4de; color: #5d8a4c; }
+body.ux-on .pb-day.today { outline: 2px solid #e6a84e; }
+body.ux-on .pb-day.empty { background: transparent; }
+body.ux-on .tu-head img { background: #fff0cd; border: 2px solid #e6bb54; }
+body.ux-on .tu-inputbar .tu-mic { background: #fff6df; border-color: #e6cfa4; color: #8a6414; }
+body.ux-on .pb-head p, body.ux-on .pb-table th { color: #9b8567; }
+body.ux-on .pb-table td { color: #6f5a3e; }
+body.ux-on .pb-table th, body.ux-on .pb-table td { border-bottom: 1px dashed #ecd9b4; }
+body.ux-on .pb-actions { border-top: 2px dashed #ecd9b4; }

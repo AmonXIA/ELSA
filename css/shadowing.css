@@ -40,17 +40,7 @@
 }
 .sh-head-txt { min-width: 0; }
 .sh-title { font-size: 17px; font-weight: 800; color: var(--ink); }
-.sh-voice { font-size: 12px; color: #b4658a; margin-top: 2px; }
 .sh-progress { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.sh-hint {
-  margin: 10px 0 12px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #fdf6f4;
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.6;
-}
 .sh-list { display: flex; flex-direction: column; gap: 8px; }
 .sh-row {
   display: flex; gap: 10px; align-items: flex-start;

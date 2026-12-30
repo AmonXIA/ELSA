@@ -277,6 +277,8 @@
   #wb-print .pitem { border: 1px solid #ddd; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; page-break-inside: avoid; }
   #wb-print .ptag { color: #d97ba6; font-size: 12px; }
   #wb-print .pq { font-size: 17px; margin: 4px 0; }
+  #wb-print .pfig { margin: 6px 0; padding: 6px; border: 1px dashed #ddd; border-radius: 10px; text-align: center; }
+  #wb-print .pfig svg { display: inline-block; max-width: 100%; height: auto; }
   #wb-print .pa { color: #444; }
   #wb-print-back {
     display: block;
@@ -294,6 +296,17 @@
   body.theme-shawn #wb-print-back { background: linear-gradient(135deg, #3d7fd0, #6aa6e8); }
   @media print {
     #wb-print-back { display: none !important; }
+    /* 打印对话框应用 print 媒体时再次锁定视图，切换打印机不会还原成原页面。
+       用 <html> 上的标记做第二重保险：即使 body 的 class 被系统重排清掉，
+       也只打印错题视图，不会把闯关地图、面板等应用界面打出来。 */
+    body.printing-wb > *:not(#wb-print),
+    html.wb-print-locked body > *:not(#wb-print) { display: none !important; }
+    body.printing-wb #wb-print,
+    html.wb-print-locked #wb-print { display: block !important; }
+    html.wb-print-locked #wb-print {
+      max-width: none; margin: 0; padding: 0; background: #fff;
+    }
+    #toast { display: none !important; }
   }
   .modal-actions { display: flex; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .modal-actions button { border: 1px solid var(--line); background: #fdf9fa; border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 13px; }
@@ -307,6 +320,8 @@
   .wb-time { flex: 1; }
   .wb-del { border: none; background: none; color: #c0392b; cursor: pointer; font-size: 12px; }
   .wb-q { font-size: 15px; margin: 2px 0; }
+  .wb-fig { margin: 6px 0; padding: 6px; border: 2px dashed #ecd9b4; border-radius: 12px; background: #fffdf7; display: flex; justify-content: center; }
+  .wb-fig svg { display: block; max-width: 100%; height: auto; }
   details.wb-a summary { cursor: pointer; color: #d97ba6; font-size: 13px; list-style: none; user-select: none; }
   details.wb-a summary::before { content: "▸ "; }
   details.wb-a[open] summary::before { content: "▾ "; }
@@ -1030,6 +1045,20 @@ section.type > .mod-toolbar button, section.type > .mod-toolbar .sec-score { mar
 .calc-item .calc-main { flex: 1 1 100%; min-width: 0; }
 .calc-item .scratch { flex: 1 1 100%; max-width: none; width: 100%; height: 150px; margin-top: 8px; }
 @media (min-width: 768px) { .calc-item .scratch { height: 200px; } }
+/* 竖式计算 / 思维小练：数学类题目一律补齐草稿纸（与主站手写引擎同一套 .scratch） */
+.vcol .scratch-box, .think-item .scratch-box { position: relative; width: 100%; margin-top: 8px; }
+.vcol > .scratch, .vcol .scratch-box .scratch,
+.think-item > .scratch, .think-item .scratch-box .scratch {
+  display: block; width: 100%; height: 130px; box-sizing: border-box; margin-top: 8px;
+  border: 1px dashed #e3d0e2; border-radius: 10px; background: #fffdfe;
+  touch-action: none; cursor: crosshair;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+.vcol .scratch-box .scratch, .think-item .scratch-box .scratch { margin-top: 0; }
+@media (min-width: 768px) {
+  .vcol .scratch-box .scratch, .think-item .scratch-box .scratch { height: 170px; }
+}
+body.theme-shawn .vcol .scratch-box .scratch, body.theme-shawn .think-item .scratch-box .scratch { background: #fbfdff; border-color: #d6e4f2; }
 /* 小四门背诵：学期 / 单元（章节）选择条 */
 body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width: 1180px; margin-left: auto; margin-right: auto; }
 @media (min-width: 1080px) { body.theme-shawn .module-grid { grid-template-columns: repeat(6, 1fr); } }
@@ -1055,6 +1084,17 @@ body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width
     box-shadow: 0 14px 34px rgba(35, 50, 75, .22); padding: 8px; display: none;
   }
   .gg-panel.open { display: block; }
+  .gg-tip { padding: 2px 6px 8px; font-size: 11.5px; line-height: 1.6; color: #7d8b9e; }
+  /* 按题批改：每题卡片里跟「＋错题本」并排的小按钮 */
+  .q-grade-btn { display: inline-block; margin: 6px 0 0 6px; border: 1px solid #bfe3c4; background: #f2fbf3; color: #2f8a48; border-radius: 999px; padding: 1px 10px; font-size: 11px; line-height: 1.7; cursor: pointer; vertical-align: middle; white-space: nowrap; font-weight: 700; }
+  .q-grade-btn:hover { background: #dff3e2; }
+  .q-grade-btn:active { transform: translateY(1px); }
+  body.theme-shawn .q-grade-btn { border-color: #cfe0f2; background: #f3f9ff; color: #2f6ba8; }
+  body.theme-shawn .q-grade-btn:hover { background: #e2f0fd; }
+  .q-grade-btn.qg-hint { outline: 3px solid #ffc800; outline-offset: 2px; background: #fff6d6; }
+  .qg-group-btn { border: 1px solid #bfe3c4; background: #f2fbf3; color: #2f8a48; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .qg-group-btn:hover { background: #dff3e2; }
+  body.theme-shawn .qg-group-btn { border-color: #cfe0f2; background: #f3f9ff; color: #2f6ba8; }
   .gg-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 8px; font-size: 14px; font-weight: 700; color: #33475f; }
   .gg-head button { border: 0; background: transparent; color: #8a97a8; font-size: 13px; cursor: pointer; }
   .gg-row { display: flex; align-items: center; gap: 6px; padding: 7px 6px; border-radius: 10px; }
@@ -1284,6 +1324,37 @@ body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width
     scrollbar-width: thin;
   }
   #wb-modal .modal-foot { flex: 0 0 auto; overflow: visible; }
+  /* 错题本按科目分组 + 按题型举一反三 */
+  #wb-modal .wb-subject-bar {
+    flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 10px 20px 4px; border-bottom: 2px dashed var(--line, #ecd9b4);
+  }
+  #wb-modal .wb-sub-chip {
+    border: 2px solid #ecd9b4; border-bottom: 4px solid #d9c39c; border-radius: 999px;
+    background: #fffaf0; color: #8a7659; font-size: 13px; font-weight: 800;
+    padding: 6px 14px; cursor: pointer; transition: transform .15s ease, background .15s ease;
+  }
+  #wb-modal .wb-sub-chip:hover { transform: translateY(-2px); }
+  #wb-modal .wb-sub-chip.on { background: #ffd873; color: #6b4b18; border-color: #e9b94e; border-bottom-color: #c9902c; }
+  #wb-modal .wb-subject-group { margin: 12px 0 18px; }
+  #wb-modal .wb-subject-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: #fff6df; border: 2px dashed #ecd9b4; border-radius: 14px;
+    padding: 8px 12px; margin-bottom: 10px;
+  }
+  #wb-modal .wb-subject-head b { font-size: 15px; color: #7a5a20; }
+  #wb-modal .wb-similar-btn {
+    border: 2px solid #e9b94e; border-bottom: 4px solid #c9902c; border-radius: 999px;
+    background: #fff; color: #8a6320; font-size: 12px; font-weight: 800;
+    padding: 5px 11px; cursor: pointer; white-space: nowrap;
+  }
+  #wb-modal .wb-similar-btn:hover { background: #fff2c9; }
+  #wb-modal .wb-similar-btn:active { transform: translate(1px, 2px); border-bottom-width: 2px; }
+  #wb-modal .wb-item-top { flex-wrap: wrap; }
+  /* wordbook.css 的全局 .wb-item 是 flex，会把错题本条目挤成窄列，这里还原成纵向卡片 */
+  #wb-modal .wb-item { display: block; }
+  #wb-modal .wb-q { white-space: pre-wrap; word-break: break-word; }
+  #wb-modal .wb-time { flex: 1; }
   @media (max-height: 760px) {
     #wb-modal .modal-panel { max-height: 94vh; }
   }
@@ -1781,16 +1852,11 @@ body.theme-shawn .module-grid { grid-template-columns: repeat(4, 1fr); max-width
     .mult-wallpaper-scene { min-width: 720px; }
   }
 
-/* 美工：内容页主按钮使用当前孩子的强调色，不再用粉紫渐变 */
-.primary-btn, .mod-toolbar .primary-btn, .task-btn.primary, .controls button.primary, .modal-foot button.primary, #wb-print-back {
-  background: #58cc02;
-  border-color: transparent;
-  color: #fff;
-}
-body.theme-shawn .primary-btn, body.theme-shawn .task-btn.primary, body.theme-shawn .controls button.primary,
-body.theme-shawn .modal-foot button.primary, body.theme-shawn #wb-print-back {
-  background: #1cb0f6;
-  border-color: transparent;
-  color: #fff;
-}
-.calc-item .add-wrong { font-size: 12px; min-height: 44px; padding: 8px 12px; }
+/* ===== 云同步 / 完整备份（设置面板） ===== */
+.cs-status { margin: 10px 0; padding: 10px 14px; border-radius: 12px; background: #f3f8ee; border: 2px dashed #cfe3b8; color: #567244; font-size: 13.5px; font-weight: 700; line-height: 1.7; }
+.cs-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.cs-row button, .cs-file { padding: 9px 16px; border: 2px solid #efe2e8; border-radius: 12px; background: #fff; color: #5f4b52; font-size: 14px; font-weight: 800; font-family: inherit; cursor: pointer; box-sizing: border-box; }
+.cs-row button.primary { background: linear-gradient(135deg, #d97ba6, #f39bbd); color: #fff; border-color: transparent; }
+.cs-row input:not([type=file]) { padding: 9px 12px; border: 2px solid #efe2e8; border-radius: 12px; font-size: 14px; font-family: inherit; box-sizing: border-box; }
+.cs-file { position: relative; overflow: hidden; display: inline-flex; align-items: center; }
+.cs-file input[type=file] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

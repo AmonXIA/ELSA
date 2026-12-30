@@ -285,13 +285,50 @@
   /* ============ 错题本（思维小练） ============ */
   const WB_KEY = 'sxmath_wrongbook_v1';
   let wrongBook = loadWrongBook();
+  /* 按科目分组：新题写入时带 subject，老错题按题型/题干兜底推断 */
+  const SUBJECTS = [
+    { key: 'math', name: '数学' }, { key: 'eng', name: '英语' }, { key: 'chin', name: '语文' },
+    { key: 'df', name: '道法' }, { key: 'ls', name: '历史' }, { key: 'dl', name: '地理' },
+    { key: 'sw', name: '生物' }, { key: 'other', name: '其它' }
+  ];
+  let wbSubjectFilter = 'all';
+  function subjectName(key) { for (let i = 0; i < SUBJECTS.length; i++) if (SUBJECTS[i].key === key) return SUBJECTS[i].name; return '其它'; }
+  function subjectOf(w) {
+    if (w && w.subject) return w.subject;
+    const t = String((w && w.typeTitle) || ''), id = String((w && w.typeId) || ''), q = String((w && w.q) || '');
+    const s = t + ' ' + id;
+    if (/语文|古文|古诗|文言/.test(s)) return 'chin';
+    if (/道法|道德与法治|政治/.test(s)) return 'df';
+    if (/历史/.test(s)) return 'ls';
+    if (/地理/.test(s)) return 'dl';
+    if (/生物/.test(s)) return 'sw';
+    if (/英语|语法|真题|阅读理解|完形|单选|译林/.test(s)) return 'eng';
+    if (/^se\d|^er\d/.test(id)) return 'eng';
+    if (/数学|计算|思维|有理数|整式|巧算|数图形|找规律|应用题|几何|分数|方程/.test(s)) return 'math';
+    const letters = (q.match(/[A-Za-z]/g) || []).length;
+    if (letters >= 12 && letters / Math.max(1, q.replace(/\s/g, '').length) > 0.5) return 'eng';
+    if (/^t\d|^st\d|^type:|^mathcalc:/.test(id)) return 'math';
+    return 'other';
+  }
+  /* 供小狐狸按科目 / 题型生成举一反三题（返回只读副本） */
+  function getWrongBook() {
+    return wrongBook.map(function (w) {
+      return {
+        id: w.id, typeId: w.typeId, typeTitle: w.typeTitle || '',
+        subject: subjectOf(w), topic: w.topic || w.typeTitle || '',
+        q: w.q, a: w.a, time: w.time
+      };
+    });
+  }
   function loadWrongBook() { try { const v = localStorage.getItem(pk(WB_KEY)); return v ? JSON.parse(v) : []; } catch (e) { return []; } }
   function saveWrongBook() { try { localStorage.setItem(pk(WB_KEY), JSON.stringify(wrongBook)); } catch (e) {} }
   function addWrong(typeId, i) {
     const p = findProblem(typeId, i);
     if (!p) return;
     if (wrongBook.some(w => w.typeId === typeId && w.q === p.q)) return;
-    wrongBook.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId, typeTitle: p.title, q: p.q, a: p.a, time: new Date().toLocaleString() });
+    const meta = { typeId: typeId, typeTitle: p.title, q: p.q };
+    wrongBook.push({ id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7), typeId, typeTitle: p.title,
+      subject: subjectOf(meta), topic: p.title, q: p.q, a: p.a, time: new Date().toLocaleString(), svg: p.svg || null });
     saveWrongBook(); updateAddedMarks(); updateWrongBadge(); toast('已加入错题本');
   }
   /* 小狐狸逐题闯关：本轮错题批量收进错题本。
@@ -306,7 +343,9 @@
       wrongBook.push({
         id: 'wb' + Date.now() + Math.random().toString(36).slice(2, 7),
         typeId: 'tutor', typeTitle: r.topic || '小狐狸闯关',
-        q: r.q, a: r.answer, time: new Date().toLocaleString()
+        subject: r.subject || subjectOf({ typeId: 'tutor', typeTitle: r.topic, q: r.q }),
+        topic: r.topic || '小狐狸闯关',
+        q: r.q, a: r.answer, time: new Date().toLocaleString(), svg: r.svg || null
       });
       added++;
     });
@@ -351,40 +390,73 @@
     };
     reader.readAsText(file); ev.target.value = '';
   }
-  // 打印错题本：不弹新窗口（iPad 上弹窗会让人退不出来），直接在本页切换成打印视图
-  function closePrintView() {
-    document.body.classList.remove('printing-wb');
-    const node = document.getElementById('wb-print');
-    if (node) node.remove();
+  // 错题本打印：不弹新窗口（iPad 上弹窗会让人退不出来），在本页切换成打印视图。
+  // 内容在打印前冻结，且打印视图在整个打印对话框生命周期内【常驻】。
+  // iPad AirPrint 在「选择打印机 / 切换纸张方向」时会重新生成预览并派发 afterprint，
+  // 早期版本据此自动销毁视图，预览就变回整个应用界面（闯关地图、面板都被打出来）。
+  // 现在只有用户点「← 返回错题本」或重新点打印才销毁，任何打印事件都不再清理。
+  let printViewHtml = '';
+  function printLocked() {
+    try { return !!(window.matchMedia && window.matchMedia('print').matches); } catch (e) { return false; }
   }
-  function printWrongBook() {
-    if (!wrongBook.length) { toast('错题本为空'); return; }
+  function buildPrintHtml() {
     let html = '<h1>我的错题本</h1><p class="pmeta">共 ' + wrongBook.length + ' 题 · ' + new Date().toLocaleString() + '</p>';
     wrongBook.forEach(function (w, i) {
-      html += '<div class="pitem"><div class="ptag">' + escapeHtml(w.typeTitle) + '</div>'
+      html += '<div class="pitem"><div class="ptag">' + escapeHtml(w.typeTitle || '') + '</div>'
         + '<div class="pq">' + (i + 1) + '、' + escapeHtml(w.q) + '</div>'
-        + '<div class="pa">答案：' + escapeHtml(w.a) + '</div></div>';
+        + (w.svg ? '<div class="pfig">' + w.svg + '</div>' : '')
+        + '<div class="pa">答案：' + escapeHtml(w.a == null ? '' : w.a) + '</div></div>';
     });
+    return html;
+  }
+  function mountPrintView() {
     const old = document.getElementById('wb-print');
     if (old) old.remove();
     const box = document.createElement('div');
     box.id = 'wb-print';
-    box.innerHTML = html;
+    box.innerHTML = printViewHtml;
     const back = document.createElement('button');
     back.id = 'wb-print-back';
     back.type = 'button';
     back.textContent = '← 返回错题本';
-    back.addEventListener('click', closePrintView);
+    back.addEventListener('click', function () { closePrintView(true); });
     box.insertBefore(back, box.firstChild);
     document.body.appendChild(box);
     document.body.classList.add('printing-wb');
+    document.documentElement.classList.add('wb-print-locked');
     try { window.scrollTo(0, 0); } catch (e) {}
-    const done = function () {
-      window.removeEventListener('afterprint', done);
-      closePrintView();
-    };
-    window.addEventListener('afterprint', done);
-    setTimeout(function () { try { window.print(); } catch (e) {} }, 80);
+  }
+  function closePrintView(force) {
+    /* 打印媒体仍生效时拒绝销毁：某些系统会在预览重排期间误派发关闭事件 */
+    if (!force && printLocked()) return;
+    window.removeEventListener('beforeprint', onBeforePrint);
+    window.removeEventListener('afterprint', onAfterPrint);
+    document.body.classList.remove('printing-wb');
+    document.documentElement.classList.remove('wb-print-locked');
+    const node = document.getElementById('wb-print');
+    if (node) node.remove();
+    printViewHtml = '';
+  }
+  /* 打印事件只做「守护」：视图若被意外移除，用冻结的 HTML 原样重建 */
+  function onBeforePrint() {
+    if (!printViewHtml) return;
+    if (!document.getElementById('wb-print')) mountPrintView();
+    document.body.classList.add('printing-wb');
+    document.documentElement.classList.add('wb-print-locked');
+  }
+  function onAfterPrint() {
+    /* 绝不在这里销毁：iOS 选中打印机后还要用同一份视图重新生成预览 */
+    if (!printViewHtml) return;
+    onBeforePrint();
+  }
+  function printWrongBook() {
+    if (!wrongBook.length) { toast('错题本为空'); return; }
+    closePrintView(true);            // 清掉上一次残留与监听
+    printViewHtml = buildPrintHtml(); // 冻结本次内容，打印期间不再读 wrongBook
+    mountPrintView();
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    try { window.print(); } catch (e) { toast('调不起打印，可点「← 返回错题本」'); }
   }
   // ===== 分步批改：逐行验算学生自己写的步骤，指出第几步不成立 =====
   // ===== AI 读草稿：把手写草稿图片交给视觉模型，直接指出错在哪一步 =====
@@ -422,7 +494,9 @@
     'edge-xiaoxiao': { ttsUrl: 'http://localhost:5050/v1', ttsKey: 'any', ttsModel: 'tts-1', ttsVoice: 'zh-CN-XiaoxiaoNeural', ttsInstructions: '', ttsSpeed: '0.95' },
     'edge-xiaoyi': { ttsUrl: 'http://localhost:5050/v1', ttsKey: 'any', ttsModel: 'tts-1', ttsVoice: 'zh-CN-XiaoyiNeural', ttsInstructions: '', ttsSpeed: '0.95' },
     'edge-yunxi': { ttsUrl: 'http://localhost:5050/v1', ttsKey: 'any', ttsModel: 'tts-1', ttsVoice: 'zh-CN-YunxiNeural', ttsInstructions: '', ttsSpeed: '0.95' },
-    'openai': { ttsUrl: '', ttsKey: '', ttsModel: 'gpt-4o-mini-tts', ttsVoice: 'coral', ttsInstructions: '用自然、温柔、稍慢的普通话朗读，像真人老师耐心讲题，语调有起伏，不要机械平铺。', ttsSpeed: '0.95' }
+    'openai': { ttsUrl: '', ttsKey: '', ttsModel: 'gpt-4o-mini-tts', ttsVoice: 'coral', ttsInstructions: '用自然、温柔、稍慢的普通话朗读，像真人老师耐心讲题，语调有起伏，不要机械平铺。', ttsSpeed: '0.95' },
+    'doubao-like': { ttsUrl: '', ttsKey: '', ttsModel: 'gpt-4o-mini-tts', ttsVoice: 'coral', ttsInstructions: '像豆包一样自然亲切地聊天：语气轻松、带点笑意，句尾自然上扬，遇到数字和关键步骤轻轻停顿，语速稍慢；不要播音腔，不要机械平铺，不要像念稿。', ttsSpeed: '0.95' },
+    'sf-doubao': { ttsUrl: 'https://api.siliconflow.cn/v1', ttsKey: '', ttsModel: 'FunAudioLLM/CosyVoice2-0.5B', ttsVoice: 'FunAudioLLM/CosyVoice2-0.5B:diana', ttsInstructions: '', ttsSpeed: '0.95' }
   };
   const VOICE_FIELDS = { ttsUrl: 'ai-tts-url', ttsKey: 'ai-tts-key', ttsModel: 'ai-tts-model', ttsVoice: 'ai-tts-voice', ttsInstructions: 'ai-tts-instructions', ttsSpeed: 'ai-tts-speed' };
   function hasVoiceCfg(c) { return !!(c && (c.ttsVoice || c.ttsUrl || c.ttsKey || c.ttsModel || c.ttsInstructions)); }
@@ -452,7 +526,7 @@
       + '<label class="ai-field">接口地址<input id="ai-url" type="text" placeholder="https://api.openai.com/v1/chat/completions"></label>'
       + '<label class="ai-field">模型名称<input id="ai-model" type="text" placeholder="gpt-4o-mini"></label>'
       + '<label class="ai-field">API Key<input id="ai-key" type="password" placeholder="sk-..."></label>'
-      + '<p class="intro" style="margin-top:12px;">🦊 小狐狸答疑语音（可选，仅答疑用）：换成<b>中文神经网络音色</b>才会接近真人；默认 OpenAI 的 nova/coral 是针对英语优化的，读中文会有机器腔。选一个方案自动填好，再点答疑抽屉里的「🔈 试听」听效果。绘本跟读不受影响。</p>'
+      + '<p class="intro" style="margin-top:12px;">🦊 小狐狸答疑语音（可选，仅答疑用）：换成<b>中文神经网络音色</b>才会接近真人；默认 OpenAI 的 nova/coral 是针对英语优化的，读中文会有机器腔。想要<b>豆包那种自然聊天感</b>，选下面「豆包感」方案：讲解会自动变成短句口语、带语气词，音色也带上轻松亲切的语气描述。选好点答疑抽屉里的「🔈 试听」听效果。绘本跟读不受影响。</p>'
       + '<label class="ai-field">🎙 音色方案（一键填充）<select id="ai-voice-preset">'
       + '<option value="">— 自定义 / 保持不变 —</option>'
       + '<option value="sf-claire">硅基流动 · 温柔女声 claire（推荐，中文最自然）</option>'
@@ -463,6 +537,8 @@
       + '<option value="edge-xiaoyi">微软晓伊 XiaoyiNeural（年轻活泼，需自建代理）</option>'
       + '<option value="edge-yunxi">微软云希 YunxiNeural（自然男声，需自建代理）</option>'
       + '<option value="openai">OpenAI gpt-4o-mini-tts · coral（英文音色，中文一般）</option>'
+      + '<option value="doubao-like">豆包感 · 自然聊天语气（gpt-4o-mini-tts，需服务支持 /audio/speech）</option>'
+      + '<option value="sf-doubao">豆包感 · 活泼童声（硅基流动 diana，国内直连）</option>'
       + '</select></label>'
       + '<p class="intro" style="margin-top:8px;line-height:1.8;color:#a05a00;">⚠️ 如果你电脑里装了中文语音包（比如「婷婷」），旧版会<b>永远用它</b>、忽略上面选的音色方案。用下面「朗读音色来源」明确指定用在线音色还是本机音色。</p>'
       + '<label class="ai-field">🔈 朗读音色来源<select id="ai-tts-prefer">'
@@ -479,10 +555,24 @@
       + '<label class="ai-field">语速<input id="ai-tts-speed" type="text" placeholder="1（0.9~1.1 更自然）"></label>'
       + '<label class="ai-field">听写模型<input id="ai-stt-model" type="text" placeholder="whisper-1"></label>'
       + '<p class="intro" style="margin-top:8px;line-height:1.8;">💡 硅基流动（cloud.siliconflow.cn/account/ak 取 Key）国内直连、允许网页跨域，CosyVoice2 中文自然度最好；微软晓晓音色要先用开源 openai-edge-tts 起一个本地代理（http://localhost:5050/v1）才能被网页调用。以上全部只用于小狐狸答疑朗读，绘本跟读固定用原版童声 MP3。</p>'
-      + '<p class="intro" style="margin-top:14px;">云同步（Supabase，可选）：填上后每次数据变化会自动存到你的表里，换浏览器或重新发布都不丢。</p>'
-      + '<label class="ai-field">Supabase 项目地址<input id="sb-url" type="text" placeholder="https://xxxx.supabase.co"></label>'
-      + '<label class="ai-field">anon key<input id="sb-key" type="password" placeholder="eyJhbGciOi..."></label>'
-      + '<label class="ai-field">表名<input id="sb-table" type="text" placeholder="elsa_kv"></label>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">☁️ 云同步：用<b>同一个手机号</b>在两台设备登录后，错题本、打卡、成绩试卷、跟读进度与我的录音会自动同步，换设备不再丢。不登录也能照常本机使用。</p>'
+      + '<div id="cs-status" class="cs-status">正在检查登录状态…</div>'
+      + '<div id="cs-login" style="display:none;">'
+      + '<label class="ai-field">家长手机号<input id="cs-phone" type="tel" inputmode="numeric" maxlength="11" placeholder="11 位手机号"></label>'
+      + '<div class="cs-row"><button type="button" id="cs-send">获取验证码</button>'
+      + '<input id="cs-code" type="text" inputmode="numeric" maxlength="6" placeholder="短信验证码" style="flex:1;min-width:90px;">'
+      + '<button type="button" class="primary" id="cs-login-btn">登录并同步</button></div></div>'
+      + '<div id="cs-logged" class="cs-row" style="display:none;">'
+      + '<button type="button" id="cs-sync">立即同步</button> <button type="button" id="cs-logout">退出登录</button></div>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">💾 不想登录也可以：在旧设备导出一份完整备份（含错题、打卡、录音），在新设备导入即可搬家。</p>'
+      + '<div class="cs-row"><button type="button" id="cs-export">导出完整备份</button>'
+      + '<label class="cs-file">导入备份<input type="file" id="cs-import" accept="application/json,.json"></label></div>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">🛟 每次更新版本前会自动存一份本机数据快照，历史数据不会因更新被清掉；万一发现异常，可在这里一键恢复。</p>'
+      + '<div class="cs-row" id="cs-snap-row"><span id="cs-snap-empty" style="font-size:13px;color:#8a7a80;">暂无快照（下次更新版本时自动生成）</span></div>'
+      + '<p class="intro" style="margin-top:14px;line-height:1.8;">🖼️ 试卷照片默认存在本机大容量缓存里（不再占约 5MB 的小限额）。要托管到自己的 NAS / Cloudflare，填下面接口地址，应用只保存返回的网址。</p>'
+      + '<label class="ai-field">照片存储接口地址<input id="et-img-endpoint" type="text" placeholder="https://photos.example.com/upload"></label>'
+      + '<label class="ai-field">访问令牌（可选）<input id="et-img-token" type="password" placeholder="与 NAS 服务一致，留空表示不校验"></label>'
+      + '<div class="cs-row"><button type="button" id="et-img-save">保存照片存储设置</button><span id="et-img-hint" style="font-size:12px;color:#8a7a80;">留空＝只存本机</span></div>'
       + '<div class="modal-foot" style="border-top:none;padding:4px 0 0;"><button class="primary" id="ai-save" type="button">保存</button> <button id="ai-test" type="button">测试连接</button> <button type="button" onclick="document.getElementById(\'ai-modal\').classList.remove(\'show\')">关闭</button></div>'
       + '<div id="ai-test-out" class="ai-result" style="display:none;"></div>'
       + '</div></div>';
@@ -508,21 +598,7 @@
         ? '已填好硅基流动参数，请再填「语音服务 Key」（cloud.siliconflow.cn/account/ak），然后点保存'
         : '已填入「' + this.options[this.selectedIndex].text + '」，记得点保存');
     });
-    const sbFill = function () {
-      const c = sbCfg();
-      const f = function (id, v) { const el = m.querySelector('#' + id); if (el) el.value = v || ''; };
-      f('sb-url', c.url); f('sb-key', c.key); f('sb-table', c.table || 'elsa_kv');
-    };
-    m.querySelector('#ai-save').addEventListener('click', function () {
-      saveSbCfg({
-        url: (m.querySelector('#sb-url') || {}).value || '',
-        key: (m.querySelector('#sb-key') || {}).value || '',
-        table: (m.querySelector('#sb-table') || {}).value || 'elsa_kv'
-      });
-      sbFill();
-      if (sbReady()) { syncPush(true).then(function () { toast('云同步已开启'); }).catch(function (e) { toast('云同步失败：' + e.message); }); }
-    });
-    sbFill();
+    try { if (window.CloudSync) window.CloudSync.bindSettings(m); } catch (e) {}
     m.querySelector('#ai-save').addEventListener('click', function () {
       saveAiCfg({
         url: m.querySelector('#ai-url').value.trim(),
@@ -553,7 +629,12 @@
       aiPost(c, [{ type: 'text', text: '仅回答：正常' }, { type: 'image_url', image_url: { url: (function () { const q = document.createElement('canvas'); q.width = 32; q.height = 32; const g = q.getContext('2d'); g.fillStyle = '#e02020'; g.fillRect(0, 0, 32, 32); return q.toDataURL('image/png'); })() } }]).then(function (t) {
         out.textContent = '✅ 连接正常，模型回复：' + t;
       }).catch(function (e) {
-        out.textContent = '❌ ' + e.message + (/image|vision|content|400|model|multimodal/i.test(String(e.message)) ? '　👉 多半是这个模型不支持图片：请换成支持视觉的模型（如 gpt-4o-mini、qwen-vl-max、glm-4v、doubao-vision）。' : '');
+        const m = String(e.message);
+        let extra = '';
+        if (/402|余额不足/.test(m)) extra = '';
+        else if (/enable_thinking|does not support parameter|"thinking"/i.test(m)) extra = '　👉 这个接口不接受思考模式参数，已自动去掉重试；若仍失败，把模型名换成该平台支持的 ID。';
+        else if (/image|vision|multimodal|不支持图片|does not support.*image/i.test(m)) extra = '　👉 多半是这个模型不支持图片：请换成支持视觉的模型（如 gpt-4o-mini、qwen-vl-max、glm-4v、doubao-vision）。';
+        out.textContent = '❌ ' + e.message + extra;
       });
     });
     return m;
@@ -603,13 +684,30 @@
   }
   function aiPost(cfg, content) {
     const url = aiEndpoint(cfg.url);
-    const body = { model: cfg.model || 'gpt-4o-mini', max_tokens: 3000, enable_thinking: false, thinking: { type: 'disabled' }, messages: [{ role: 'user', content: content }] };
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
-      body: JSON.stringify(body)
-    }).catch(function (e) {
-      throw new Error('连不上接口（' + (e && e.name ? e.name : 'network') + '）。常见原因：接口地址写错、没联网，或者该服务不允许网页直接调用（CORS）。地址：' + url);
+    /* 硅基流动（含 Qwen3-VL 等）不接受 enable_thinking / thinking，带了直接 400。
+       非硅基流动服务保持原有参数以关闭思考输出；万一遇到其它不兼容的服务，
+       下面会在 400 且报参数不支持时自动去掉参数重发一次。 */
+    const mkBody = function (withThinking) {
+      const b = { model: cfg.model || 'gpt-4o-mini', max_tokens: 3000, messages: [{ role: 'user', content: content }] };
+      if (withThinking) { b.enable_thinking = false; b.thinking = { type: 'disabled' }; }
+      return b;
+    };
+    const post = function (body) {
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.key },
+        body: JSON.stringify(body)
+      }).catch(function (e) {
+        throw new Error('连不上接口（' + (e && e.name ? e.name : 'network') + '）。常见原因：接口地址写错、没联网，或者该服务不允许网页直接调用（CORS）。地址：' + url);
+      });
+    };
+    const withThinking = !/siliconflow/i.test(String(cfg.url || ''));
+    return post(mkBody(withThinking)).then(function (res) {
+      if (res.status !== 400 || !withThinking) return res;
+      return res.clone().text().then(function (raw) {
+        if (/enable_thinking|does not support parameter|"thinking"/i.test(raw)) return post(mkBody(false));
+        return res;
+      });
     }).then(function (res) {
       return res.text().then(function (raw) {
         let data = null;
@@ -618,13 +716,15 @@
           let msg = '';
           if (data && data.error) msg = data.error.message || JSON.stringify(data.error);
           else msg = raw.slice(0, 200);
+          if (res.status === 402 || /balance is insufficient/i.test(raw)) msg = '硅基流动账户余额不足，请到 cloud.siliconflow.cn 充值或领取代金券。原始返回：' + msg;
+          else if (/enable_thinking|does not support parameter|"thinking"/i.test(raw)) msg = '这个接口不接受思考模式参数（已自动去掉重试仍失败，请检查模型名）：' + msg;
           throw new Error('接口返回 HTTP ' + res.status + '：' + msg + '（请求地址：' + url + '）');
         }
         let t = '';
         try {
           const msg = data.choices[0].message || {};
           t = msg.content || '';
-          if (!t && msg.reasoning_content) t = String(msg.reasoning_content).replace(/[。！？!?]\s*$/, '').slice(-220);
+          if (!t && msg.reasoning_content) t = String(msg.reasoning_content).replace(/[ã€‚ï¼ï¼Ÿ!?]\s*$/, '').slice(-220);
         } catch (e) {}
         if (!t) throw new Error('返回内容无法解析：' + raw.slice(0, 200));
         return String(t).trim();
@@ -854,12 +954,12 @@
     }
     return '<span class="exp ai-ok">✅ 你的每一步都验算通过了，步骤没有问题。</span>';
   }
-  // 英文/中文答案支持“一对多”：用 / ; 、 或 or 分隔的任一写法都算对（覆盖上面的同名函数）
+  // è‹±æ–‡/ä¸­æ–‡ç­”æ¡ˆæ”¯æŒâ€œä¸€å¯¹å¤šâ€ï¼šç”¨ / ; ã€ æˆ– or åˆ†éš”çš„ä»»ä¸€å†™æ³•éƒ½ç®—å¯¹ï¼ˆè¦†ç›–ä¸Šé¢çš„åŒåå‡½æ•°ï¼‰
   function gradeText(input, ans) {
     const norm = function (x) { return String(x).toLowerCase().replace(/[\s'-.,!?;:]/g, ''); };
     const b = norm(input).replace(/[\u3000-\u303f\uff00-\uffef]/g, '');
     if (!b) return false;
-    const variants = String(ans).split(/[\/;、]|\bor\b/i).map(function (x) { return norm(x).replace(/[\u3000-\u303f\uff00-\uffef]/g, ''); }).filter(function (x) { return x !== ''; });
+    const variants = String(ans).split(/[\/;ã€]|\bor\b/i).map(function (x) { return norm(x).replace(/[\u3000-\u303f\uff00-\uffef]/g, ''); }).filter(function (x) { return x !== ''; });
     if (!variants.length) return false;
     if (variants.length === 1) return variants[0] === b;
     return variants.some(function (v) { return v === b; });
@@ -868,15 +968,42 @@
   function renderWrongBook() {
     const list = document.getElementById('wb-list');
     const count = document.getElementById('wb-count');
+    const bar = document.getElementById('wb-subject-bar');
     count.textContent = wrongBook.length ? '（共 ' + wrongBook.length + ' 题）' : '';
-    if (!wrongBook.length) { list.innerHTML = '<p class="wb-empty">还没有错题。做题时点每题右侧的「＋错题本」即可收藏。</p>'; return; }
+    if (!wrongBook.length) {
+      if (bar) bar.innerHTML = '';
+      list.innerHTML = '<p class="wb-empty">还没有错题。做题时点每题右侧的「＋错题本」即可收藏。</p>';
+      return;
+    }
+    const groups = {};
+    wrongBook.forEach(w => { const k = subjectOf(w); (groups[k] || (groups[k] = [])).push(w); });
+    if (bar) {
+      let bh = '<button class="wb-sub-chip' + (wbSubjectFilter === 'all' ? ' on' : '') + '" data-s="all">全部 ' + wrongBook.length + '</button>';
+      SUBJECTS.forEach(s => {
+        if (!groups[s.key] || !groups[s.key].length) return;
+        bh += '<button class="wb-sub-chip' + (wbSubjectFilter === s.key ? ' on' : '') + '" data-s="' + s.key + '">' + s.name + ' ' + groups[s.key].length + '</button>';
+      });
+      bar.innerHTML = bh;
+      bar.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', function () {
+        wbSubjectFilter = this.getAttribute('data-s'); renderWrongBook();
+      }));
+    }
     let html = '';
-    wrongBook.forEach(w => {
-      html += '<div class="wb-item" data-id="' + w.id + '">'
-        + '<div class="wb-item-top"><span class="wb-type">' + escapeHtml(w.typeTitle) + '</span><span class="wb-time">' + escapeHtml(w.time) + '</span>'
-        + '<button class="wb-del" onclick="removeWrong(\'' + w.id + '\')">删除</button></div>'
-        + '<div class="wb-q">' + escapeHtml(w.q) + '</div>'
-        + '<details class="wb-a"><summary>答案</summary><div>' + escapeHtml(w.a) + '</div></details></div>';
+    SUBJECTS.forEach(s => {
+      const arr = groups[s.key];
+      if (!arr || !arr.length || (wbSubjectFilter !== 'all' && wbSubjectFilter !== s.key)) return;
+      html += '<div class="wb-subject-group"><div class="wb-subject-head"><b>' + subjectName(s.key) + ' · ' + arr.length + ' 题</b>' +
+        '<button class="wb-similar-btn" onclick="window.Tutor && window.Tutor.practiceSubject(\'' + s.key + '\')">🔁 练这一科（按题型举一反三）</button></div>';
+      arr.forEach(w => {
+        html += '<div class="wb-item" data-id="' + w.id + '">'
+          + '<div class="wb-item-top"><span class="wb-type">' + escapeHtml(w.typeTitle || subjectName(s.key)) + '</span><span class="wb-time">' + escapeHtml(w.time) + '</span>'
+          + '<button class="wb-similar-btn" onclick="window.Tutor && window.Tutor.practiceSimilar(\'' + w.id + '\')">🔁 举一反三</button>'
+          + '<button class="wb-del" onclick="removeWrong(\'' + w.id + '\')">删除</button></div>'
+          + '<div class="wb-q">' + escapeHtml(w.q) + '</div>'
+          + (w.svg ? '<div class="wb-fig">' + w.svg + '</div>' : '')
+          + '<details class="wb-a"><summary>答案</summary><div>' + escapeHtml(w.a) + '</div></details></div>';
+      });
+      html += '</div>';
     });
     list.innerHTML = html;
   }
@@ -900,7 +1027,21 @@
   let stats = loadStats();
   function todayKey() { const d = new Date(); return dateKey(d); }
   function dateKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-  function loadStats() { try { const v = localStorage.getItem(pk(PTS_KEY)); const d = v ? JSON.parse(v) : {}; return { points: d.points || 0, diamonds: d.diamonds || 0, bestAvg: (typeof d.bestAvg === 'number') ? d.bestAvg : null, days: d.days || {} }; } catch (e) { return { points: 0, diamonds: 0, bestAvg: null, days: {} }; } }
+  /* 兼容升级前无后缀的旧打卡数据：读到后一次性迁移到当前孩子的命名空间，避免看起来「记录全没了」 */
+  function loadStats() {
+    try {
+      let v = localStorage.getItem(pk(PTS_KEY));
+      if (v === null && PROFILE_ID === 'elsa') {
+        const legacy = localStorage.getItem(PTS_KEY);
+        if (legacy !== null) {
+          v = legacy;
+          try { localStorage.setItem(pk(PTS_KEY), legacy); } catch (e2) {}
+        }
+      }
+      const d = v ? JSON.parse(v) : {};
+      return { points: d.points || 0, diamonds: d.diamonds || 0, bestAvg: (typeof d.bestAvg === 'number') ? d.bestAvg : null, days: d.days || {} };
+    } catch (e) { return { points: 0, diamonds: 0, bestAvg: null, days: {} }; }
+  }
   function saveStats() { try { localStorage.setItem(pk(PTS_KEY), JSON.stringify(stats)); } catch (e) {} }
   function isPracticed(key) { const r = stats.days[key]; return !!(r && (r.checkin || (r.modules && Object.keys(r.modules).length))); }
   function computeStreak() {
@@ -1263,7 +1404,8 @@
         thinkKeys[t.id].push({ type: 'mc', key: key });
         item += '<div class="mc">' + makeOptions(p.q, p.a).map(o => '<button class="mc-opt" data-type="' + t.id + '" data-i="' + i + '">' + escapeHtml(o) + '</button>').join('') + '</div><span class="mark"></span>';
       }
-      item += '<div class="reveal">答案：' + escapeHtml(p.a) + '</div><button class="add-wrong" data-type="' + t.id + '" data-i="' + i + '">＋错题本</button></li>';
+      item += '<div class="reveal">答案：' + escapeHtml(p.a) + '</div><button class="add-wrong" data-type="' + t.id + '" data-i="' + i + '">＋错题本</button>'
+        + '<canvas class="scratch" width="2" height="2" aria-label="草稿区"></canvas></li>';
       ol += item;
     });
     ol += '</ol>';
@@ -1280,10 +1422,11 @@
     const sec = document.getElementById(id);
     if (!t || !sec) return;
     sec.innerHTML = buildSection(t, TYPES.indexOf(t) + 1);
+    initScratchCanvases(sec);
     updateAddedMarks();
     sec.classList.add('flash'); setTimeout(() => sec.classList.remove('flash'), 350);
   }
-  function refreshAllThink() { TYPES.forEach(t => { const s = document.getElementById(t.id); if (s) s.innerHTML = buildSection(t, TYPES.indexOf(t) + 1); }); updateAddedMarks(); }
+  function refreshAllThink() { TYPES.forEach(t => { const s = document.getElementById(t.id); if (s) s.innerHTML = buildSection(t, TYPES.indexOf(t) + 1); }); initScratchCanvases(); updateAddedMarks(); }
   function setAnswers(open) { document.querySelectorAll('#page-think details.answers').forEach(d => { d.open = open; }); }
 
   /* ============ 计算小练：30 题（15/10/5） ============ */
@@ -1364,7 +1507,8 @@
         + '<div class="vmarks"><input class="vmk" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="进位/退位标记"><input class="vmk" type="text" inputmode="numeric" maxlength="1" autocomplete="off" aria-label="进位/退位标记"></div>'
         + '<div class="vline"></div>'
         + '<div class="vans"><input class="ans-input vinput" data-type="' + typeId + '" data-i="' + i + '" type="text" inputmode="numeric" placeholder="?" autocomplete="off"><span class="mark"></span></div>'
-        + '<div class="reveal">答案：' + it.ans + '</div>'
+        +         '<div class="reveal">答案：' + it.ans + '</div>'
+        + '<canvas class="scratch" width="2" height="2" aria-label="草稿区"></canvas>'
         + '</div>';
     });
     html += '</div>';
@@ -1485,8 +1629,25 @@
       const w = Math.max(1, Math.round(cv.clientWidth));
       const h = Math.max(1, Math.round(cv.clientHeight));
       if (cv.width !== w * dpr || cv.height !== h * dpr) {
+        /* 尺寸变化会清空画布：先把已有墨迹复制到临时画布，设好新尺寸再贴回来，
+           避免布局刷新或误触把已经写好的草稿整片抹掉。 */
+        var keep = null;
+        try {
+          if (cv.width > 8 && cv.height > 8 && cv._inked) {
+            keep = document.createElement('canvas');
+            keep.width = cv.width; keep.height = cv.height;
+            keep.getContext('2d').drawImage(cv, 0, 0);
+          }
+        } catch (_) {}
         cv.width = w * dpr; cv.height = h * dpr;
-        cv._inked = false; cv._ink = null;   // 尺寸变化会清空画布
+        if (keep) {
+          var kc = cv.getContext('2d');
+          kc.save();
+          kc.setTransform(1, 0, 0, 1, 0, 0);
+          kc.globalCompositeOperation = 'source-over';
+          kc.drawImage(keep, 0, 0, keep.width, keep.height, 0, 0, cv.width, cv.height);
+          kc.restore();
+        }
       }
       ctx = cv.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1512,13 +1673,17 @@
       e.stopPropagation();
       if (e.cancelable) e.preventDefault();
     }
-    function penHovering(e) {
-      // Apple Pencil 悬空时 pointerType 为 pen，但没有接触：压力为 0 且没有按键
-      return e.pointerType === 'pen' && !(e.pressure > 0) && !e.buttons;
+    /* Apple Pencil 悬停时 iPad Safari 会持续发 pointermove / pointerdown，
+       但 buttons=0 且 pressure=0：这些都不是落笔，必须全部忽略。
+       否则笔尖还没碰到屏幕就会在草稿上点出一个点、甚至把已有笔迹清掉。 */
+    function isContact(e) {
+      if (e.pointerType === 'touch') return false;
+      if (e.isPrimary === false) return false;
+      if (typeof e.buttons === 'number' && e.buttons > 0) return true;
+      return typeof e.pressure === 'number' && e.pressure > 0;
     }
     cv.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'touch') return;   // 手指不画，只认 Apple Pencil
-      if (penHovering(e)) return;
+      if (!isContact(e)) return;   // 手指不画，只认真正落下的 Apple Pencil
       isolate(e); ensure();
       if (!ctx) return;
       cv._drawing = true;
@@ -1531,9 +1696,9 @@
       try { cv.setPointerCapture(e.pointerId); } catch (_) {}
     });
     cv.addEventListener('pointermove', function (e) {
-      if (e.pointerType === 'touch') return;
       if (!drawing) return;
-      if (penHovering(e)) { drawing = false; cv._drawing = false; return; }
+      /* 笔尖抬起来后继续收到的悬停移动：结束这一笔，绝不连线、也不改画布 */
+      if (!isContact(e)) { end(); return; }
       isolate(e); ensure();
       if (!ctx) return;
       const p = pos(e);
@@ -2135,6 +2300,23 @@
   }
   /* ===== 磨耳朵：优先播放页面自带的音频文件 listen/audio/NN.mp3 ===== */
   var LISTEN_USE_FILE = true;
+  /* 播放代次令牌：连点「播放」时旧音频的异步回调（loadedmetadata/seeked）会失效，
+     否则被丢弃的 Audio 实例仍会各自 play()，造成「点几遍就响几遍」。 */
+  var listenPlayToken = 0;
+  var listenLastToggle = 0;
+  function listenKillAudio() {
+    listenPlayToken++;
+    if (!listenAudio) return;
+    var a = listenAudio;
+    listenAudio = null;
+    try {
+      a.onloadedmetadata = null; a.ontimeupdate = null;
+      a.onended = null; a.onerror = null;
+      a.pause();
+      a.removeAttribute('src');
+      a.load();
+    } catch (e) {}
+  }
   function listenFileUrl(n) { return 'listen/audio/' + String(n).padStart(2, '0') + '.mp3'; }
   function listenFmtTime(s) {
     if (!isFinite(s) || s < 0) s = 0;
@@ -2160,12 +2342,18 @@
     listenAudio.currentTime = ratio * listenAudio.duration;
   }
   function listenPlayFile(a, onFail) {
+    listenKillAudio();                 // 先彻底停掉任何正在播放 / 加载中的实例
+    const token = listenPlayToken;
     const url = listenFileUrl(a.n);
     const audio = new Audio(url);
+    listenAudio = audio;               // 立刻持有引用，暂停 / 停止随时可控
+    listenPlaying = true;              // 立刻置位，连点会走「暂停」而不是再开一路
+    listenPaint(false);
+    function alive() { return token === listenPlayToken && listenAudio === audio; }
     let ok = false;
     audio.onloadedmetadata = function () {
+      if (!alive()) return;
       ok = true;
-      listenAudio = audio;
       audio.playbackRate = listenRate;
       const total = isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
       const sents = listenSents(a.en);
@@ -2185,6 +2373,7 @@
       listenProgressShow(true);
       listenProgressPaint(0, total);
       audio.ontimeupdate = function () {
+        if (!alive()) return;
         listenProgressPaint(audio.currentTime, total);
         let hit = -1;
         for (let i = 0; i < ends.length; i++) {
@@ -2192,14 +2381,23 @@
         }
         if (listenIdx !== hit) { listenIdx = hit; listenPaint(true); }
       };
-      audio.onended = function () { listenPlaying = false; listenIdx = -1; listenProgressPaint(total, total); listenFinishAll(); };
-      audio.onerror = function () { listenPlaying = false; listenProgressShow(false); if (onFail) onFail(); };
-      audio.play().catch(function () { listenPlaying = false; if (onFail) onFail(); });
-      listenPlaying = true;
-      listenPaint(false);
+      audio.onended = function () {
+        if (!alive()) return;
+        listenKillAudio();
+        listenPlaying = false; listenIdx = -1; listenProgressPaint(total, total); listenFinishAll();
+      };
+      audio.onerror = function () {
+        if (!alive()) return;
+        listenKillAudio();
+        listenPlaying = false; listenProgressShow(false); if (onFail) onFail();
+      };
+      audio.play().catch(function () {
+        if (!alive()) return;
+        listenPlaying = false; if (onFail) onFail();
+      });
       toast('播放内置音频（' + a.title + '）');
     };
-    audio.onerror = function () { if (!ok && onFail) onFail(); };
+    audio.onerror = function () { if (alive() && !ok && onFail) onFail(); };
     audio.load();
   }
   function listenSents(en) {
@@ -2298,7 +2496,7 @@
   }
   function listenStop(keepSentence) {
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
-    try { if (listenAudio) { listenAudio.pause(); listenAudio = null; } } catch (e) {}
+    listenKillAudio();
     listenPlaying = false;
     if (!keepSentence) listenIdx = -1;
     listenProgressShow(false);
@@ -2321,6 +2519,10 @@
   }
   function listenToggle() {
     if (!listenCur) return;
+    /* 连点去重：300ms 内的重复点击直接忽略，避免手抖连点触发多次播放 */
+    const nowMs = Date.now();
+    if (nowMs - listenLastToggle < 300) return;
+    listenLastToggle = nowMs;
     if (listenPlaying) { listenPause(); return; }
     if (LISTEN_USE_FILE && !listenPlaying && listenIdx < 0) {
       listenPlayFile(listenCur, function () { LISTEN_USE_FILE = false; listenResume(); });
@@ -2421,16 +2623,6 @@
     h += '</div>';
     return h;
   }
-  function listenQuestionPairs(a) {
-    var qs = [];
-    (a.q || []).forEach(function (q) {
-      String(q).split(/\s+(?=\d+\s*[.、．])/).forEach(function (part) {
-        var t = part.replace(/^\s*[0-9Il]+\s*[.、．]\s*/, '').trim();
-        if (t) qs.push(t);
-      });
-    });
-    return qs.map(function (q, i) { return { q: q, zh: (a.qZh && a.qZh[i]) || '' }; });
-  }
   function openListenArticle(n) {
     const a = LISTEN_ARTICLES.filter(function (x) { return x.n === n; })[0];
     if (!a) return;
@@ -2463,8 +2655,8 @@
       return '<b>' + escapeHtml(w[0]) + '</b>' + (w[1] ? ' ' + escapeHtml(w[1]) : '');
     }).join('　·　') : '（本篇未识别到生词）') + '</div></div>';
     if (a.q.length) {
-      h += '<div class="listen-sec"><h3>❓ 问题</h3><div class="ls-row">' + listenQuestionPairs(a).map(function (pair, i) {
-        return (i + 1) + '. ' + escapeHtml(pair.q) + (pair.zh ? '　<span style="color:#8aa0b5">' + escapeHtml(pair.zh) + '</span>' : '');
+      h += '<div class="listen-sec"><h3>❓ 问题</h3><div class="ls-row">' + a.q.map(function (q, i) {
+        return (i + 1) + '. ' + escapeHtml(String(q).replace(/^\s*[0-9Il]+\s*[.、．]\s*/, '')) + (a.qZh[i] ? '　<span style="color:#8aa0b5">' + escapeHtml(a.qZh[i]) + '</span>' : '');
       }).join('<br>') + '</div></div>';
     }
     h += '<div class="listen-sec"><h3>📖 参考译文</h3><div class="listen-zh">' + escapeHtml(a.zh) + '</div></div>';
@@ -3042,6 +3234,7 @@
       const a = document.createElement('a'); a.href = '#' + t.id; a.textContent = (i + 1) + ' ' + t.title; toc.appendChild(a);
       const sec = document.createElement('section'); sec.className = 'type'; sec.id = t.id; sec.innerHTML = buildSection(t, i + 1); secs.appendChild(sec);
     });
+    initScratchCanvases();
     updateAddedMarks(); updateWrongBadge();
   }
 
@@ -3509,10 +3702,10 @@
     const cr = calLog(gid, correct, total);
     engBoardRender();
     if (cr.prevLast !== null && cr.score > cr.prevLast) {
-      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, '本组比上次提高 ' + (cr.score - cr.prevLast) + ' 分');
-      toast('👏 这组比上次提高 ' + (cr.score - cr.prevLast) + ' 分，奖励 +5⭐');
+      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, 'æœ¬ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†');
+      toast('ðŸ‘ è¿™ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†ï¼Œå¥–åŠ± +5â­');
     } else {
-      toast('本组得分 ' + cr.score + ' 分，已记录');
+      toast('æœ¬ç»„å¾—åˆ† ' + cr.score + ' åˆ†ï¼Œå·²è®°å½•');
     }
     const ab = accBonus(total > 0 ? correct / total : 0);
     completeModule('sx-eng', '英语语法', ab, '正确率+' + ab);
@@ -3521,6 +3714,210 @@
   function genShawnOral() {
     return shuffle(ORAL_LIST.slice()).slice(0, 12);
   }
+
+  /* ===== 中考真题·图形与角（带原图 SVG + 完整推理链） =====
+     来源：2022–2025 各地中考数学真题/真题分类汇编（教师版解析），出处写在每题 exp 里。
+     图形用圆心角精确布点生成，保证示意图与题干条件一致；答案仍走原来的数字批改。 */
+  function zkN(v) { return Math.round(v * 10) / 10; }
+  function zkSvgBody(lines, texts) {
+    let s = '';
+    (lines || []).forEach(function (l) {
+      s += '<line x1="' + zkN(l[0]) + '" y1="' + zkN(l[1]) + '" x2="' + zkN(l[2]) + '" y2="' + zkN(l[3])
+        + '" stroke="' + (l[4] || '#5a5a66') + '" stroke-width="' + (l[5] || 1.7) + '"'
+        + (l[6] ? ' stroke-dasharray="4 3"' : '') + '/>';
+    });
+    (texts || []).forEach(function (t) {
+      s += '<text x="' + zkN(t[0]) + '" y="' + zkN(t[1]) + '" font-size="' + (t[4] || 12)
+        + '" fill="' + (t[3] || '#c2688f') + '" font-family="sans-serif">' + t[2] + '</text>';
+    });
+    return s;
+  }
+  const ZK_SVG_HEAD = '<svg viewBox="0 0 200 120" width="180" height="108" aria-label="中考真题几何图">';
+  function zkSvg(lines, texts) { return ZK_SVG_HEAD + zkSvgBody(lines, texts) + '</svg>'; }
+  /* pts：点名 → 圆心角（度，逆时针）或 [x,y] 绝对坐标；O 固定为圆心 */
+  function zkCircleFig(cfg) {
+    const cx = 100, cy = 60, r = 44;
+    const P = { O: [cx, cy] };
+    Object.keys(cfg.pts || {}).forEach(function (k) {
+      const v = cfg.pts[k];
+      if (Object.prototype.toString.call(v) === '[object Array]') P[k] = [v[0], v[1]];
+      else { const a = v * Math.PI / 180; P[k] = [cx + r * Math.cos(a), cy - r * Math.sin(a)]; }
+    });
+    const lines = [];
+    (cfg.seg || []).forEach(function (e) {
+      const a = P[e[0]], b = P[e[1]];
+      if (a && b) lines.push([a[0], a[1], b[0], b[1], e[2] || '#5a5a66', e[3] || 1.7, e[4]]);
+    });
+    const texts = [];
+    (cfg.lab || []).forEach(function (k) {
+      const p = P[k]; if (!p) return;
+      const dx = p[0] > cx + 4 ? 5 : (p[0] < cx - 4 ? -13 : 5);
+      const dy = p[1] > cy + 4 ? 13 : (p[1] < cy - 4 ? -6 : 13);
+      texts.push([p[0] + dx, p[1] + dy, k, '#333', 11]);
+    });
+    (cfg.ang || []).forEach(function (a) { texts.push([a[0], a[1], a[2], '#c2688f', 12]); });
+    return ZK_SVG_HEAD + '<circle cx="100" cy="60" r="44" fill="none" stroke="#5a5a66" stroke-width="1.8"/>'
+      + zkSvgBody(lines, texts) + '</svg>';
+  }
+  const SHAWN_ANGLE_ZK = [
+    function () { return {
+      q: '(2023·陕西) 如图，AB∥CD，AE 平分∠CAB 交 CD 于点 E，若∠C＝50°，则∠AED 是多少度？（填数字）',
+      ans: '115', key: [115],
+      exp: '【2023·陕西中考】AB∥CD ⇒ ∠CAB＝180°−50°＝130°；AE 平分∠CAB ⇒ ∠EAB＝65°；再由 AB∥CD 得 ∠AED＝180°−65°＝115°。',
+      svg: zkSvg([[20,25,180,25],[20,100,180,100],[70,25,25,100],[70,25,112,100]],
+        [[66,18,'A','#333',11],[176,18,'B','#333',11],[20,114,'C','#333',11],[176,114,'D','#333',11],[109,114,'E','#333',11],[34,86,'50°'],[120,86,'?']])
+    }; },
+    function () { return {
+      q: '(2024·山东淄博) 如图，AD∥BC，BD 平分∠ABC，若∠A＝110°，则∠D 是多少度？（填数字）',
+      ans: '35', key: [35],
+      exp: '【2024·山东淄博中考】AD∥BC ⇒ ∠ABC＝180°−110°＝70°；BD 平分 ⇒ ∠DBC＝35°；AD∥BC ⇒ ∠D＝∠DBC＝35°。',
+      svg: zkSvg([[70,25,180,25],[40,100,180,100],[70,25,40,100],[40,100,180,25]],
+        [[62,18,'A','#333',11],[178,18,'D','#333',11],[34,114,'B','#333',11],[178,114,'C','#333',11],[80,40,'110°'],[158,38,'?']])
+    }; },
+    function () { return {
+      q: '(2025·湖南长沙) 如图，AB∥CD，直线 EF 与 AB、CD 分别交于 E、F，直线 EG 与 CD 交于 G。若∠1＝70°、∠2＝50°（位置如图），则∠GEF 是多少度？（填数字）',
+      ans: '60', key: [60],
+      exp: '【2025·湖南长沙中考·第7题】AB∥CD ⇒ ∠GFE＝∠1＝70°；∠EGF＝∠2＝50°（对顶角）；△EGF 内角和 ⇒ ∠GEF＝180°−50°−70°＝60°。',
+      svg: zkSvg([[20,25,180,25],[20,100,180,100],[90,25,55,100],[90,25,140,100]],
+        [[20,18,'A','#333',11],[176,18,'B','#333',11],[20,114,'C','#333',11],[176,114,'D','#333',11],[86,18,'E','#333',11],[50,114,'F','#333',11],[137,114,'G','#333',11],[62,36,'70°'],[146,88,'50°'],[94,47,'?']])
+    }; },
+    function () { return {
+      q: '(2023·湖南岳阳) 如图，AB∥CD，点 E 在直线 AB 上，点 F、G 在直线 CD 上，EG⊥EF 于点 E，若∠AEF＝40°，则∠EGF 是多少度？（填数字）',
+      ans: '50', key: [50],
+      exp: '【2023·湖南岳阳中考】EG⊥EF ⇒ ∠FEG＝90°；∠AEF＋∠FEG＋∠BEG＝180° ⇒ ∠BEG＝180°−40°−90°＝50°；AB∥CD ⇒ ∠EGF＝∠BEG＝50°。',
+      svg: zkSvg([[20,25,180,25],[10,100,190,100],[100,25,175,100],[100,25,25,100]],
+        [[182,18,'A','#333',11],[14,18,'B','#333',11],[8,114,'C','#333',11],[186,114,'D','#333',11],[96,18,'E','#333',11],[171,114,'F','#333',11],[22,114,'G','#333',11],[112,36,'40°'],[36,88,'?']])
+    }; },
+    function () { return {
+      q: '(2023·湖北随州) 如图，直线 a∥b，直线 c 分别与 a、b 相交于 A、B，AC⊥AB 于点 A 且交直线 b 于点 C。若∠1＝42°，则∠2 是多少度？（填数字）',
+      ans: '48', key: [48],
+      exp: '【2023·湖北随州中考】a∥b ⇒ ∠BCA＝∠1＝42°（内错角）；AC⊥AB ⇒ ∠2＋∠BCA＝90°，故 ∠2＝90°−42°＝48°。',
+      svg: zkSvg([[20,25,180,25],[20,100,180,100],[105,25,30,100],[105,25,180,100]],
+        [[18,18,'a','#333',11],[18,94,'b','#333',11],[101,18,'A','#333',11],[26,114,'B','#333',11],[176,114,'C','#333',11],[116,38,'42°'],[158,88,'?']])
+    }; },
+    function () { return {
+      q: '(2023·重庆A卷) 如图，AB∥CD，直线 l 交 AB 于 E、交 CD 于 F，若∠2＝80°，则∠1 是多少度？（填数字）',
+      ans: '100', key: [100],
+      exp: '【2023·重庆中考A卷】∠DFE＝∠2＝80°（对顶角）；AB∥CD ⇒ ∠1＋∠DFE＝180°，故 ∠1＝180°−80°＝100°。',
+      svg: zkSvg([[20,25,180,25],[20,100,180,100],[120,25,70,100]],
+        [[20,18,'A','#333',11],[176,18,'B','#333',11],[20,114,'C','#333',11],[176,114,'D','#333',11],[116,18,'E','#333',11],[66,114,'F','#333',11],[82,88,'80°'],[126,40,'?']])
+    }; },
+    function () { return {
+      q: '(2024·四川德阳) 如图机械零件，AB∥CD，DE⊥BC 于点 E，若∠ABC＝70°，则∠EDC 是多少度？（填数字）',
+      ans: '20', key: [20],
+      exp: '【2024·四川德阳中考】AB∥CD ⇒ ∠BCD＝∠ABC＝70°；DE⊥BC ⇒ 在 Rt△DEC 中 ∠EDC＝90°−70°＝20°。',
+      svg: zkSvg([[20,25,180,25],[20,100,180,100],[100,25,60,100],[150,100,80,62.6]],
+        [[20,18,'A','#333',11],[96,18,'B','#333',11],[54,114,'C','#333',11],[147,114,'D','#333',11],[70,60,'E','#333',11],[84,38,'70°'],[136,88,'?']])
+    }; },
+    function () { return {
+      q: '(2024·湖南) 如图，AB、AC 为⊙O 的两条弦，连接 OB、OC，若∠A＝45°，则∠BOC 是多少度？（填数字）',
+      ans: '90', key: [90],
+      exp: '【2024·湖南中考】同弧 BC 所对圆周角∠A 是圆心角∠BOC 的一半：∠BOC＝2∠A＝2×45°＝90°。',
+      svg: zkCircleFig({ pts: { A:90, B:210, C:300 }, seg: [['A','B'],['A','C'],['O','B'],['O','C']], lab: ['A','B','C','O'], ang: [[94,32,'45°'],[96,68,'?']] })
+    }; },
+    function () { return {
+      q: '(2025·重庆) 如图，点 A、B、C 在⊙O 上，若∠AOB＝100°，则∠C 是多少度？（填数字）',
+      ans: '50', key: [50],
+      exp: '【2025·重庆中考】同弧 AB 所对圆周角∠C＝½∠AOB＝100°÷2＝50°。',
+      svg: zkCircleFig({ pts: { A:170, B:70, C:270 }, seg: [['O','A'],['O','B'],['C','A'],['C','B']], lab: ['A','B','C','O'], ang: [[92,44,'100°'],[92,94,'?']] })
+    }; },
+    function () { return {
+      q: '(2025·安徽) 如图，AB 是⊙O 的弦，PB 与⊙O 相切于点 B，圆心 O 在线段 PA 上，若∠P＝50°，则∠PAB 是多少度？（填数字）',
+      ans: '20', key: [20],
+      exp: '【2025·安徽中考】连 OB：切线 ⇒ ∠OBP＝90°，Rt△OBP 中 ∠POB＝90°−50°＝40°；∠PAB 是弧 AB 所对圆周角 ⇒ ∠PAB＝½∠POB＝20°。',
+      svg: zkCircleFig({ pts: { A:[56,60], B:[133.7,31.7], P:[157.5,60] }, seg: [['A','P'],['P','B'],['A','B'],['O','B','#8a8a96',1.4,1]], lab: ['A','B','O','P'], ang: [[146,52,'50°'],[68,52,'?']] })
+    }; },
+    function () { return {
+      q: '(2025·江苏扬州) 如图，点 A、B、C 在⊙O 上，若∠BAC＝50°，则∠OBC 是多少度？（填数字）',
+      ans: '40', key: [40],
+      exp: '【2025·江苏扬州中考】∠BOC＝2∠BAC＝100°；OB＝OC ⇒ △OBC 等腰，∠OBC＝(180°−100°)÷2＝40°。',
+      svg: zkCircleFig({ pts: { A:200, B:90, C:350 }, seg: [['A','B'],['A','C'],['O','B'],['O','C'],['B','C']], lab: ['A','B','C','O'], ang: [[66,68,'50°'],[104,30,'?']] })
+    }; },
+    function () { return {
+      q: '(2024·四川宜宾) 如图，AB 是⊙O 的直径，若∠CDB＝60°，则∠ABC 是多少度？（填数字）',
+      ans: '30', key: [30],
+      exp: '【2024·四川宜宾中考】AB 为直径 ⇒ ∠ACB＝90°；同弧 BC 所对圆周角 ⇒ ∠A＝∠CDB＝60°；故 ∠ABC＝90°−60°＝30°。',
+      svg: zkCircleFig({ pts: { A:180, B:0, C:120, D:250 }, seg: [['A','B'],['A','C'],['B','C'],['C','D'],['B','D']], lab: ['A','B','C','D','O'], ang: [[76,90,'60°'],[132,52,'?']] })
+    }; },
+    function () { return {
+      q: '(2023·广东) 如图，AB 是⊙O 的直径，∠BAC＝50°，则∠D 是多少度？（填数字）',
+      ans: '40', key: [40],
+      exp: '【2023·广东中考】AB 直径 ⇒ ∠ACB＝90°，故 ∠B＝90°−50°＝40°；∠D 与∠B 同对弧 AC ⇒ ∠D＝∠B＝40°。',
+      svg: zkCircleFig({ pts: { A:180, B:0, C:100, D:310 }, seg: [['A','B'],['A','C'],['B','C'],['A','D'],['C','D']], lab: ['A','B','C','D','O'], ang: [[66,52,'50°'],[134,86,'?']] })
+    }; },
+    function () { return {
+      q: '(2023·陕西) 如图，△ABC 内接于⊙O，∠C＝46°，连接 OA，则∠OAB 是多少度？（填数字）',
+      ans: '44', key: [44],
+      exp: '【2023·陕西中考】∠AOB＝2∠C＝92°；OA＝OB ⇒ △OAB 等腰，∠OAB＝(180°−92°)÷2＝44°。',
+      svg: zkCircleFig({ pts: { A:135, B:43, C:250 }, seg: [['A','B'],['B','C'],['C','A'],['O','A'],['O','B']], lab: ['A','B','C','O'], ang: [[76,92,'46°'],[60,38,'?']] })
+    }; },
+    function () { return {
+      q: '(2023·山西) 如图，△ABC 内接于⊙O，AD 是⊙O 的直径，若∠B＝20°，则∠CAD 是多少度？（填数字）',
+      ans: '70', key: [70],
+      exp: '【2023·山西中考】AD 为直径 ⇒ ∠ACD＝90°；同弧 AC 所对圆周角 ⇒ ∠ADC＝∠B＝20°；故 ∠CAD＝90°−20°＝70°。',
+      svg: zkCircleFig({ pts: { A:90, D:270, C:130, B:300 }, seg: [['A','D'],['A','B'],['B','C'],['C','A'],['C','D']], lab: ['A','B','C','D','O'], ang: [[128,90,'20°'],[88,28,'?']] })
+    }; },
+    function () { return {
+      q: '(2023·四川广元) 如图，AB 是⊙O 的直径，点 C、D 在⊙O 上，若∠BOD＝124°，则∠ACD 是多少度？（填数字）',
+      ans: '28', key: [28],
+      exp: '【2023·四川广元中考】∠AOD＝180°−∠BOD＝56°；∠ACD 是弧 AD 所对圆周角 ⇒ ∠ACD＝½∠AOD＝28°。',
+      svg: zkCircleFig({ pts: { A:180, B:0, D:124, C:300 }, seg: [['A','B'],['O','D'],['A','C'],['C','D'],['O','B']], lab: ['A','B','C','D','O'], ang: [[90,44,'124°'],[126,90,'?']] })
+    }; },
+    function () { return {
+      q: '(2023·云南) 如图，AB 是⊙O 的直径，C 是⊙O 上一点，若∠BOC＝66°，则∠A 是多少度？（填数字）',
+      ans: '33', key: [33],
+      exp: '【2023·云南中考】∠A 是弧 BC 所对圆周角，∠BOC 是同弧圆心角 ⇒ ∠A＝½∠BOC＝66°÷2＝33°。',
+      svg: zkCircleFig({ pts: { A:180, B:0, C:66 }, seg: [['A','B'],['O','C'],['A','C'],['B','C']], lab: ['A','B','C','O'], ang: [[106,44,'66°'],[66,52,'?']] })
+    }; },
+    function () { return {
+      q: '(2024·甘肃临夏) 如图，AB 是⊙O 的直径，∠E＝35°，则∠BOD 是多少度？（填数字）',
+      ans: '110', key: [110],
+      exp: '【2024·甘肃临夏中考】圆周角定理 ⇒ ∠AOD＝2∠E＝70°；AB 为直线 ⇒ ∠BOD＝180°−70°＝110°。',
+      svg: zkCircleFig({ pts: { A:180, B:0, D:110, E:290 }, seg: [['A','B'],['O','D'],['A','E'],['D','E']], lab: ['A','B','D','E','O'], ang: [[118,92,'35°'],[106,68,'?']] })
+    }; },
+    function () { return {
+      q: '(2025·湖南长沙·第8题) 如图，AC、BC 为⊙O 的弦，连接 OA、OB、OC。若∠AOB＝40°，∠OCA＝30°，则∠BCO 是多少度？（填数字）',
+      ans: '50', key: [50],
+      exp: '【2025·湖南长沙中考】∠ACB＝½∠AOB＝20°；∠BCO＝∠OCA＋∠ACB＝30°＋20°＝50°。',
+      svg: zkCircleFig({ pts: { A:210, B:170, C:90 }, seg: [['A','C'],['B','C'],['O','A'],['O','B'],['O','C']], lab: ['A','B','C','O'], ang: [[82,52,'40°'],[84,28,'30°'],[108,28,'?']] })
+    }; },
+    function () { return {
+      q: '(2024·陕西) 如图，BC 是⊙O 的弦，连接 OB、OC，∠A 是弧 BC 所对的圆周角，则∠A 与∠OBC 的度数和是多少度？（填数字）',
+      ans: '90', key: [90],
+      exp: '【2024·陕西中考】∠A＝½∠BOC；OB＝OC ⇒ ∠OBC＝½(180°−∠BOC)＝90°−½∠BOC；两式相加得 ∠A＋∠OBC＝90°。',
+      svg: zkCircleFig({ pts: { A:90, B:210, C:330 }, seg: [['A','B'],['A','C'],['O','B'],['O','C']], lab: ['A','B','C','O'], ang: [[92,32,'∠A'],[124,82,'∠OBC']] })
+    }; },
+    function () { return {
+      q: '(2025·重庆) 如图，CD 是⊙O 的直径，AB 是弦且 AB⊥CD，若∠ADC＝30°，则∠BOC 是多少度？（填数字）',
+      ans: '60', key: [60],
+      exp: '【2025·重庆中考】∠AOC＝2∠ADC＝60°；AB⊥CD（垂径定理）⇒ 弧 AC＝弧 BC ⇒ ∠BOC＝∠AOC＝60°。',
+      svg: zkCircleFig({ pts: { C:90, D:270, A:150, B:30 }, seg: [['C','D'],['A','B'],['A','D'],['O','B'],['O','C']], lab: ['A','B','C','D','O'], ang: [[76,92,'30°'],[106,50,'?']] })
+    }; },
+    function () { return {
+      q: '(2025·湖南长沙) 如图，五边形 ABCDE 中∠B＝120°、∠C＝110°、∠D＝105°，则∠A＋∠E 是多少度？（填数字）',
+      ans: '205', key: [205],
+      exp: '【2025·湖南长沙中考】五边形内角和 (5−2)×180°＝540°；∠A＋∠E＝540°−120°−110°−105°＝205°。',
+      svg: zkSvg([[100,12,170,45],[170,45,150,105],[150,105,50,105],[50,105,30,45],[30,45,100,12]],
+        [[96,10,'A','#333',11],[174,44,'B','#333',11],[152,116,'C','#333',11],[46,116,'D','#333',11],[20,44,'E','#333',11],[152,58,'120°'],[132,92,'110°'],[60,92,'105°'],[104,26,'?'],[38,58,'?']])
+    }; },
+    function () { return {
+      q: '(2024·江苏盐城) 如图，将长方形纸片沿 EF 折叠，D、C 落在 D′、C′，ED′ 的延长线交 BC 于点 G。若∠EFG＝62°，则∠1 是多少度？（填数字）',
+      ans: '124', key: [124],
+      exp: '【2024·江苏盐城中考】AD∥BC ⇒ ∠DEF＝∠EFG＝62°；折叠 ⇒ ∠D′EF＝∠DEF＝62°；∠DEG＝62°＋62°＝124°；AD∥BC ⇒ ∠1＝∠DEG＝124°。',
+      svg: zkSvg([[30,20,170,20],[170,20,170,100],[170,100,30,100],[30,100,30,20],[30,80,170,40,'#c2688f',1.8],[30,80,170,100,'#8a8a96',1.4,1]],
+        [[22,16,'A','#333',11],[174,16,'B','#333',11],[174,114,'C','#333',11],[22,114,'D','#333',11],[24,76,'E','#333',11],[174,36,'F','#333',11],[174,114,'G','#333',11],[150,50,'62°'],[44,94,'?']])
+    }; },
+    function () { return {
+      q: '(2022·浙江舟山) 如图，正八边形的一个内角是多少度？（填数字）',
+      ans: '135', key: [135],
+      exp: '【2022·浙江舟山中考】正八边形外角＝360°÷8＝45°，一个内角＝180°−45°＝135°（或内角和 (8−2)×180°÷8＝135°）。',
+      svg: (function () {
+        const p = []; for (let k = 0; k < 8; k++) { const a = (22.5 + 45 * k) * Math.PI / 180; p.push([100 + 44 * Math.cos(a), 60 - 44 * Math.sin(a)]); }
+        const l = []; for (let k = 0; k < 8; k++) { const b = p[(k + 1) % 8]; l.push([p[k][0], p[k][1], b[0], b[1]]); }
+        return zkSvg(l, [[118,24,'?']]);
+      })()
+    }; }
+  ];
 
   /* ============ 通用模块页 ============ */
   const SHAWN_POOLS = {
@@ -3665,18 +4062,7 @@
       function () { const a = ri(4, 9), b = ri(3, 8); return { q: '甲数比乙数多 ' + (a * b - b) + '，甲数是乙数的 ' + a + ' 倍，乙数是多少？', ans: String(b), key: [b] }; },
       function () { const x = ri(5, 20), d = ri(2, 9); return { q: '两个连续奇数的和是 ' + (2 * x + 2) + '，其中较小的一个是多少？', ans: String(x), key: [x] }; }
     ],
-    geometry: [
-      function () { const a = ri(30, 80), b = ri(30, 70); if (a + b >= 180) return { q: '三角形两个内角分别是 ' + a + '° 和 ' + (180 - a - 5) + '°，第三个角是多少度？', ans: '5', key: [5] }; return { q: '三角形两个内角分别是 ' + a + '° 和 ' + b + '°，第三个内角是多少度？', ans: String(180 - a - b), key: [180 - a - b] }; },
-      function () { const a = ri(20, 160); return { q: '一个角是 ' + a + '°，它的补角是多少度？', ans: String(180 - a), key: [180 - a] }; },
-      function () { const a = ri(10, 80); return { q: '一个角是 ' + a + '°，它的余角是多少度？', ans: String(90 - a), key: [90 - a] }; },
-      function () { const n = ri(4, 9); return { q: '一个 ' + n + ' 边形的内角和是多少度？', ans: String((n - 2) * 180), key: [(n - 2) * 180] }; },
-      function () { const top = 2 * ri(10, 40); return { q: '等腰三角形的顶角是 ' + top + '°，它的一个底角是多少度？', ans: String((180 - top) / 2), key: [(180 - top) / 2] }; },
-      function () { const a = ri(50, 130); return { q: '两条平行线被第三条直线所截，一个同旁内角是 ' + a + '°，另一个同旁内角是多少度？', ans: String(180 - a), key: [180 - a] }; },
-      function () { const a = ri(25, 155); return { q: '两条直线相交，其中一个角是 ' + a + '°，与它相对的角是多少度？', ans: String(a), key: [a] }; },
-      function () { const a = ri(30, 90), b = ri(20, 60); if (a + b >= 180) return { q: '三角形两个内角分别是 60° 和 70°，第三个角是多少度？', ans: '50', key: [50] }; return { q: '三角形的两个内角和是 ' + (a + b) + '°，第三个内角是多少度？', ans: String(180 - a - b), key: [180 - a - b] }; },
-      function () { const n = ri(5, 10); return { q: '一个 ' + n + ' 边形的外角和是多少度？', ans: '360', key: [360] }; },
-      function () { const a = ri(40, 100); return { q: '三角形的一个外角是 ' + a + '°，与它不相邻的一个内角是 ' + ri(10, Math.max(11, a - 15)) + '°，另一个不相邻的内角是多少度？（请填这个外角减去已给内角的结果）', ans: '', key: [0] }; }
-    ],
+    geometry: SHAWN_ANGLE_ZK,
     pattern: [
       function () { const a = ri(2, 6), d = ri(3, 9), s = [a, a + d, a + 2 * d, a + 3 * d, a + 4 * d]; return { q: '找规律填数：' + s[0] + '，' + s[1] + '，' + s[2] + '，' + s[3] + '，____', ans: String(s[4]), key: [s[4]] }; },
       function () { const a = ri(2, 4), s = [a, a * 2, a * 4, a * 8]; return { q: '找规律填数：' + s[0] + '，' + s[1] + '，' + s[2] + '，____', ans: String(a * 16), key: [a * 16] }; },
@@ -3914,7 +4300,7 @@
       return p ? { q: p.q, a: p.a, title: t.title } : null;
     }
     const g = GENERIC_REG[typeId];
-    if (g && g.items[i]) return { q: g.items[i].q, a: g.items[i].a, title: g.title };
+    if (g && g.items[i]) return { q: g.items[i].q, a: g.items[i].a, title: g.title, svg: g.items[i].svg || null };
     return null;
   }
 
@@ -4239,13 +4625,14 @@ function reciteBodyHTML(cfg) {
     initScratchCanvases();
     updateAddedMarks();
     updateWrongBadge();
+  syncBoot();
   }
   const shawnKeys = {};
   function shawnSectionInner(t, ti, prefix) {
     const gid = prefix + '-' + t.id;
     const items = genFromPool(SHAWN_POOLS[t.pool], 10);
     shawnKeys[gid] = items.map(function (it) { return it.key; });
-    regGeneric(gid, t.title, items.map(function (it) { return { q: it.q, a: it.ans }; }));
+    regGeneric(gid, t.title, items.map(function (it) { return { q: it.q, a: it.ans, svg: it.svg || null }; }));
     let html = '<h2><span class="num">' + ti + '</span>' + escapeHtml(t.title) + ' <span class="badge">' + escapeHtml(t.grade || t.badge || '') + '</span></h2>';
     const _poolTip = SHAWN_POOL_TIPS[t.pool] || '';
     if (_poolTip) html += '<p class="sec-tip">📘 ' + escapeHtml(_poolTip) + '</p>';
@@ -4309,7 +4696,134 @@ function reciteBodyHTML(cfg) {
     if (!c) return;
     c.querySelectorAll('.mod-body').forEach(function (b) { b.classList.toggle('show-ans', open); });
   }
-  /* ===== 悬浮「按组批改」菜单 ===== */
+  /* ===== 按题批改：每一题都能单独判，不牵动其它题、不写打卡/成绩 ===== */
+  function parseGi(gi) {
+    if (gi == null) return null;
+    const m = String(gi).match(/^(.*)-(\d+)$/);
+    if (m) return { gid: m[1], i: +m[2] };
+    if (/^\d+$/.test(String(gi))) return { gid: '', i: +gi };
+    return null;
+  }
+  function singleInput(card) {
+    const sel = card.querySelector('.mc-opt.sel');
+    if (sel) return { type: 'mc', text: String(sel.textContent || '').trim() };
+    const one = card.querySelector('.sm-input, .ph-input, .paper-inline, .g-input, .ans-input, .think-input');
+    if (one) return { type: 'text', text: String(one.value || '') };
+    const many = card.querySelectorAll('.vmk, input.ans-input');
+    if (many.length) return { type: 'text', text: Array.from(many).map(function (x) { return x.value || ''; }).join(' ') };
+    return { type: 'none', text: '' };
+  }
+  function singleInfo(card) {
+    const g = parseGi(card.getAttribute('data-gi'));
+    const d = card.getAttribute('data-i');
+    const i = g ? g.i : (d != null ? +d : -1);
+    if (isNaN(i) || i < 0) return null;
+    const gid = g ? g.gid : '';
+    const type = card.getAttribute('data-type') || '';
+    if (gid && shawnKeys[gid]) {
+      const k = shawnKeys[gid][i];
+      const reg = GENERIC_REG[gid];
+      return { key: k, ans: reg && reg.items[i] ? reg.items[i].a : '', title: reg && reg.title, typeId: gid };
+    }
+    if (gid && engSecItems[gid]) {
+      const it = engSecItems[gid][i];
+      if (!it) return null;
+      return { ans: it.ans, options: !!it.options, title: (GENERIC_REG[gid] || {}).title, typeId: gid };
+    }
+    if (gid && /^p\d+$/.test(gid)) {
+      const sec = (PAPER || []).filter(function (s) { return s.id === gid; })[0];
+      const it = sec && sec.items[i];
+      if (it) return { ans: it.a, options: !!it.options, numeric: !it.options, title: sec.title, typeId: gid };
+    }
+    if (card.closest('#page-calc') && currentCalc[type]) {
+      const pr = currentCalc[type][i];
+      if (pr) return { key: pr.key, ans: (pr.key || [])[0], numeric: true, title: type, typeId: type };
+    }
+    if (card.classList.contains('think-item') && thinkKeys[type]) {
+      const k = thinkKeys[type][i];
+      if (k) return k.type === 'num'
+        ? { key: k.key, numeric: true, title: type, typeId: type }
+        : { ans: k.key, mc: true, title: type, typeId: type };
+    }
+    if (curGeneric && card.closest('#module-content')) {
+      const it = curGeneric.items[i];
+      if (it) return { key: it.key, ans: it.ans, options: !!it.options, kind: curGeneric.cfg.kind,
+        title: curGeneric.cfg.name, typeId: curGeneric.cfg.id };
+    }
+    const reg = GENERIC_REG[type];
+    if (reg && reg.items[i]) return { ans: reg.items[i].a, title: reg.title, typeId: type };
+    return null;
+  }
+  function gradeSingleCard(card) {
+    const info = singleInfo(card);
+    const inp = singleInput(card);
+    if (!info || inp.type === 'none' || (inp.type === 'text' && !inp.text.trim())) {
+      toast('这一题还没作答，先写答案再点「批改本题」'); return null;
+    }
+    let ok = false;
+    if (inp.type === 'mc' || info.mc) ok = gradeText(inp.text, info.ans);
+    else if (info.key) ok = gradeOne(inp.text, Array.isArray(info.key) ? info.key : [info.key]);
+    else if (info.options) ok = String(inp.text) === String(info.ans);
+    else if (info.numeric || info.kind === 'practice') ok = gradeOne(inp.text, [info.ans]);
+    else ok = gradeText(inp.text, info.ans);
+    card.classList.remove('right', 'wrong');
+    card.classList.add(ok ? 'right' : 'wrong');
+    const mk = card.querySelector('.mark'); if (mk) mk.textContent = ok ? '✓' : '✗';
+    const r = card.querySelector('.reveal');
+    if (r && !ok) { r.style.display = 'block'; try { addAiVerdict(r, card); } catch (e) {} }
+    toast(ok ? '✅ 本题答对了' : '❌ 本题答错了，已展开答案与讲解入口');
+    return ok;
+  }
+  /* 每道题补一个「批改本题」按钮；题目由多处动态渲染，用观察者兜底 */
+  function injectQuestionGrade() {
+    document.querySelectorAll('.calc-item, .think-item, .paper-item, .vcol').forEach(function (card) {
+      if (card.dataset.qg) return;
+      card.dataset.qg = '1';
+      const host = card.querySelector('.calc-main') || card;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'q-grade-btn'; b.textContent = '✔ 批改本题';
+      const anchor = host.querySelector('.add-wrong');
+      if (anchor && anchor.parentNode === host) host.insertBefore(b, anchor.nextSibling);
+      else host.appendChild(b);
+    });
+    /* 每个分组的工具栏也补一个「按题批改」入口，避免只能整组批改 */
+    document.querySelectorAll('.mod-toolbar button, #module-toolbar button').forEach(function (btn) {
+      if (!/批改本组/.test(btn.textContent) || btn.dataset.qgbar) return;
+      btn.dataset.qgbar = '1';
+      btn.title = '整组批改会记录打卡与成绩；按题批改请点每道题的「✔ 批改本题」';
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'qg-group-btn'; b.textContent = '✔ 按题批改';
+      b.onclick = function (ev) {
+        ev.stopPropagation();
+        let host = btn.closest('section');
+        if (!host) host = btn.closest('#module-content') || btn.closest('.page') || document.getElementById('module-content');
+        const btns = host ? host.querySelectorAll('.q-grade-btn') : [];
+        if (!btns.length) { toast('这一组还没有题目'); return; }
+        btns.forEach(function (x) { x.classList.add('qg-hint'); setTimeout(function () { x.classList.remove('qg-hint'); }, 2400); });
+        btns[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+        toast('已定位到本组题目，点每题的「✔ 批改本题」单独批改');
+      };
+      btn.parentNode.insertBefore(b, btn.nextSibling);
+    });
+  }
+  var qgTimer = null;
+  function scheduleQuestionGrade() {
+    if (qgTimer) return;
+    qgTimer = setTimeout(function () { qgTimer = null; injectQuestionGrade(); }, 0);
+  }
+  new MutationObserver(function (list) {
+    for (let k = 0; k < list.length; k++) if (list[k].addedNodes.length) { scheduleQuestionGrade(); return; }
+  }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('click', function (e) {
+    const b = e.target && e.target.closest ? e.target.closest('.q-grade-btn') : null;
+    if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    const card = b.closest('.calc-item, .think-item, .paper-item, .vcol');
+    if (card) gradeSingleCard(card);
+  });
+  scheduleQuestionGrade();
+
+  /* ===== 悬浮「按题批改」菜单（分组列表 → 单题列表） ===== */
   function ggCtx() {
     if (!curGeneric) return null;
     const kind = curGeneric.cfg.kind;
@@ -4367,12 +4881,73 @@ function reciteBodyHTML(cfg) {
     });
     return best;
   }
+  var ggQ = '';
   function ggSync() {
     const btn = document.getElementById('gg-btn');
     if (!btn) return;
     const on = !!ggCtx();
     btn.style.display = on ? '' : 'none';
-    if (!on) toggleGradeMenu(false);
+    if (!on) { ggQ = ''; toggleGradeMenu(false); }
+  }
+  function ggQuestions(gid) {
+    const sec = document.getElementById(gid);
+    if (!sec) return [];
+    return Array.from(sec.querySelectorAll('.calc-item[data-gi]')).map(function (card, i) {
+      const q = card.querySelector('.q, .q-text');
+      let label = q ? q.textContent.replace(/\s+/g, ' ').trim() : '';
+      if (!label) label = '第 ' + (i + 1) + ' 题';
+      const mk = card.querySelector('.mark');
+      return { gi: card.getAttribute('data-gi'), card: card,
+        label: (i + 1) + '. ' + label.slice(0, 30) + (label.length > 30 ? '…' : ''),
+        mark: mk ? mk.textContent.trim() : '' };
+    });
+  }
+  function renderGradeGroups() {
+    const p = document.getElementById('gg-panel');
+    const list = ggGroups();
+    if (!list.length) { toast('这个页面没有可批改的分组'); return false; }
+    const cur = ggCurrent(list);
+    let html = '<div class="gg-head"><span>&#10004; 按题批改 · 先选分组</span><button type="button" onclick="toggleGradeMenu(false)">关闭</button></div>';
+    html += '<div class="gg-tip">点「按题」逐题批改；也可以直接点题目卡片里的「✔ 批改本题」。整组批改仍保留，用于记录打卡与成绩。</div>';
+    list.forEach(function (g) {
+      const sc = (document.getElementById(g.gid + '-score') || {}).textContent || '';
+      const isCur = cur && cur.gid === g.gid;
+      html += '<div class="gg-row' + (isCur ? ' cur' : '') + '">' +
+        '<span class="gg-name">' + (isCur ? '<em>当前</em> ' : '') + escapeHtml(g.name) +
+        (sc ? ' <span class="gg-score">' + escapeHtml(sc) + '</span>' : '') + '</span>' +
+        '<button type="button" class="pri" onclick="ggOpenQuestions(\'' + g.gid + '\')">&#10004; 按题</button>' +
+        '<button type="button" onclick="ggGrade(\'' + g.prefix + '\',\'' + g.tid + '\')">整组</button>';
+      if (g.prefix !== 'eng') html += '<button type="button" onclick="ggDraft(\'' + g.prefix + '\',\'' + g.tid + '\')">&#128269; 草稿</button>';
+      html += '</div>';
+    });
+    p.innerHTML = html;
+    return true;
+  }
+  function renderGradeQuestions(gid) {
+    const p = document.getElementById('gg-panel');
+    const qs = ggQuestions(gid);
+    if (!qs.length) { ggQ = ''; return renderGradeGroups(); }
+    const g = ggGroups().filter(function (x) { return x.gid === gid; })[0];
+    let html = '<div class="gg-head"><span>&#10004; ' + escapeHtml((g && g.name) || gid) + ' · 按题批改</span>' +
+      '<button type="button" onclick="ggBackGroups()">← 分组</button></div>';
+    html += '<div class="gg-tip">只批改你点的那一题，不影响其它题，也不记录打卡。</div>';
+    qs.forEach(function (q) {
+      html += '<div class="gg-row' + (q.mark ? ' cur' : '') + '">' +
+        '<span class="gg-name">' + escapeHtml(q.label) +
+        (q.mark ? ' <span class="gg-score">' + escapeHtml(q.mark) + '</span>' : '') + '</span>' +
+        '<button type="button" class="pri" onclick="ggGradeOne(\'' + q.gi + '\')">&#10004; 批改</button></div>';
+    });
+    p.innerHTML = html;
+    return true;
+  }
+  function ggOpenQuestions(gid) { ggQ = gid; renderGradeQuestions(gid); }
+  function ggBackGroups() { ggQ = ''; renderGradeGroups(); }
+  function ggGradeOne(gi) {
+    const card = document.querySelector('.calc-item[data-gi="' + gi + '"]');
+    if (!card) return;
+    gradeSingleCard(card);
+    if (card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (ggQ) renderGradeQuestions(ggQ);
   }
   function toggleGradeMenu(force) {
     const p = document.getElementById('gg-panel'), btn = document.getElementById('gg-btn');
@@ -4383,21 +4958,7 @@ function reciteBodyHTML(cfg) {
       btn.classList.remove('on');
       return;
     }
-    const list = ggGroups();
-    if (!list.length) { toast('这个页面没有可批改的分组'); return; }
-    const cur = ggCurrent(list);
-    let html = '<div class="gg-head"><span>&#10004; 按组批改</span><button type="button" onclick="toggleGradeMenu(false)">关闭</button></div>';
-    list.forEach(function (g) {
-      const sc = (document.getElementById(g.gid + '-score') || {}).textContent || '';
-      const isCur = cur && cur.gid === g.gid;
-      html += '<div class="gg-row' + (isCur ? ' cur' : '') + '">' +
-        '<span class="gg-name">' + (isCur ? '<em>当前</em> ' : '') + escapeHtml(g.name) +
-        (sc ? ' <span class="gg-score">' + escapeHtml(sc) + '</span>' : '') + '</span>' +
-        '<button type="button" class="' + (isCur ? 'pri' : '') + '" onclick="ggGrade(\'' + g.prefix + '\',\'' + g.tid + '\')">&#10004; 批改</button>';
-      if (g.prefix !== 'eng') html += '<button type="button" onclick="ggDraft(\'' + g.prefix + '\',\'' + g.tid + '\')">&#128269; 草稿</button>';
-      html += '</div>';
-    });
-    p.innerHTML = html;
+    if (ggQ) renderGradeQuestions(ggQ); else renderGradeGroups();
     p.classList.add('open');
     btn.classList.add('on');
   }
@@ -4452,10 +5013,10 @@ function reciteBodyHTML(cfg) {
     const cr = calLog(gid, correct, total);
     calRenderPodium(gid);
     if (cr.prevLast !== null && cr.score > cr.prevLast) {
-      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, '本组比上次提高 ' + (cr.score - cr.prevLast) + ' 分');
-      toast('👏 这组比上次提高 ' + (cr.score - cr.prevLast) + ' 分，奖励 +5⭐');
+      completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 5, 'æœ¬ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†');
+      toast('ðŸ‘ è¿™ç»„æ¯”ä¸Šæ¬¡æé«˜ ' + (cr.score - cr.prevLast) + ' åˆ†ï¼Œå¥–åŠ± +5â­');
     } else {
-      toast('本组得分 ' + cr.score + ' 分，已记录');
+      toast('æœ¬ç»„å¾—åˆ† ' + cr.score + ' åˆ†ï¼Œå·²è®°å½•');
     }
     const ab = accBonus(total > 0 ? correct / total : 0);
     completeModule(curGeneric.cfg.id, curGeneric.cfg.name, ab, '正确率+' + ab);
@@ -4515,17 +5076,17 @@ function reciteBodyHTML(cfg) {
     completeModule(curGeneric.cfg.id, curGeneric.cfg.name, 0, '');
   }
 
-  // 英文/中文答案“一对多”：用 / ; 、或 or 分隔的任意一种写法都算对（放在末尾以确保覆盖前面的定义）
+  // è‹±æ–‡/ä¸­æ–‡ç­”æ¡ˆâ€œä¸€å¯¹å¤šâ€ï¼šç”¨ / ; ã€æˆ– or åˆ†éš”çš„ä»»æ„ä¸€ç§å†™æ³•éƒ½ç®—å¯¹ï¼ˆæ”¾åœ¨æœ«å°¾ä»¥ç¡®ä¿è¦†ç›–å‰é¢çš„å®šä¹‰ï¼‰
   gradeText = function (input, ans) {
     const norm = function (x) {
       return String(x).toLowerCase()
         .replace(/[\u3000-\u303f\uff00-\uffef]/g, '')
-        .replace(/[\s'’\-.,!?;:]/g, '');
+        .replace(/[\s'â€™\-.,!?;:]/g, '');
     };
     const b = norm(input);
     if (!b) return false;
     if (norm(ans) === b) return true;   // 整句完全一致也算对（含用 / 或 or 列出的完整说法）
-    const variants = String(ans).split(/[\/;、]|\bor\b/i).map(norm).filter(function (x) { return x !== ''; });
+    const variants = String(ans).split(/[\/;ã€]|\bor\b/i).map(norm).filter(function (x) { return x !== ''; });
     if (!variants.length) return false;
     if (variants.length === 1) return variants[0] === b;
     return variants.some(function (v) { return v === b; });
@@ -4610,106 +5171,23 @@ function reciteBodyHTML(cfg) {
   function calRenderAllPodiums() {
     document.querySelectorAll('.calc-pod').forEach(function (b) { calRenderPodium(b.getAttribute('data-pod')); });
   }
-  // ===== Supabase 云同步：本地永远先写，联网时自动补传；换浏览器/重发版本都不丢 =====
-  var SB_CFG_KEY = 'sb_cfg_v1';
-  var SB_TS_KEY = 'sb_ts_v1';
-  var SB_SKIP = { 'math_ai_cfg_v1': 1, 'sb_cfg_v1': 1, 'sb_ts_v1': 1 };
-  var sbDirty = false;
-  function sbCfg() { try { return JSON.parse(localStorage.getItem(SB_CFG_KEY) || '{}') || {}; } catch (e) { return {}; } }
-  function saveSbCfg(c) { try { localStorage.setItem(SB_CFG_KEY, JSON.stringify(c)); } catch (e) {} }
-  function sbReady() { const c = sbCfg(); return !!(c.url && c.key); }
-  function sbBase(u) { return String(u || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, ''); }
-  function sbTable() { return sbCfg().table || 'elsa_kv'; }
-  // 收集属于当前孩子的所有数据（不包含密钥）
-  function syncCollect() {
-    const out = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const full = localStorage.key(i);
-      const suffix = '::' + PROFILE_ID;
-      if (full && full.slice(-suffix.length) === suffix) {
-        const base = full.slice(0, full.length - suffix.length);
-        if (SB_SKIP[base]) continue;
-        out[base] = localStorage.getItem(full);
-      }
-    }
-    return out;
-  }
-  function syncPush(force) {
-    if (!sbReady()) return Promise.resolve(false);
-    const c = sbCfg();
-    const ts = Date.now();
-    const last = sbGetTs();
-    if (!force && !sbDirty && ts - last < 30000) return Promise.resolve(false);
-    const body = JSON.stringify({ profile: PROFILE_ID, data: syncCollect(), ts: ts });
-    return fetch(sbBase(c.url) + '/rest/v1/' + sbTable() + '?on_conflict=profile', {
-      method: 'POST',
-      headers: {
-        'apikey': c.key,
-        'Authorization': 'Bearer ' + c.key,
-        'Content-Type': 'application/json',
-        'Prefer': 'resolution=merge-duplicates'
-      },
-      body: body
-    }).then(function (r) {
-      if (r.ok) { sbSetTs(ts); sbDirty = false; return true; }
-      return r.text().then(function (t) { throw new Error('HTTP ' + r.status + '：' + String(t).slice(0, 120)); });
-    });
-  }
-  function syncPull() {
-    if (!sbReady()) return Promise.resolve(false);
-    const c = sbCfg();
-    const url = sbBase(c.url) + '/rest/v1/' + sbTable() + '?profile=eq.' + encodeURIComponent(PROFILE_ID) + '&select=*';
-    return fetch(url, { headers: { 'apikey': c.key, 'Authorization': 'Bearer ' + c.key } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (rows) {
-        if (!rows || !rows.length) return false;
-        const row = rows[0];
-        const remote = row.data || {};
-        const remoteTs = +(row.ts || 0);
-        const localTs = sbGetTs();
-        if (remoteTs && remoteTs <= localTs) return false;
-        let changed = false;
-        Object.keys(remote).forEach(function (base) {
-          if (SB_SKIP[base]) return;
-          const full = base + '::' + PROFILE_ID;
-          if (localStorage.getItem(full) !== remote[base]) { localStorage.setItem(full, remote[base]); changed = true; }
-        });
-        sbSetTs(remoteTs);
-        return changed;
-      });
-  }
-  function syncNow() { return syncPush(true).catch(function (e) { toast('云同步失败：' + e.message); return false; }); }
-  // 同步时间戳按孩子分开保存；旧的共用时间戳只作为初始值读取，避免升级后误判
-  function sbTsKey() { return SB_TS_KEY + '::' + PROFILE_ID; }
-  function sbGetTs() {
-    var v = localStorage.getItem(sbTsKey());
-    if (v === null) v = localStorage.getItem(SB_TS_KEY);
-    return +(v || 0);
-  }
-  function sbSetTs(ts) { try { localStorage.setItem(sbTsKey(), String(ts)); } catch (e) {} }
-  var sbBooted = false;
-  function syncBoot() {
-    if (!sbReady()) return;
-    if (sbBooted) return;
-    sbBooted = true;
-    var pulledKey = 'sb_pulled::' + PROFILE_ID;
-    if (sessionStorage.getItem(pulledKey) !== '1') {
-      sessionStorage.setItem(pulledKey, '1');
-      syncPull().then(function (changed) {
-        if (changed) location.reload();
-        else syncPush(true).catch(function () {});
-      }).catch(function () {});
-    } else {
-      syncPush(false).catch(function () {});
-    }
-    setInterval(function () { syncPush(false).catch(function () {}); }, 30000);
-    window.addEventListener('pagehide', function () { try { syncPush(true); } catch (e) {} });
-    document.addEventListener('visibilitychange', function () { if (document.hidden) { try { syncPush(true); } catch (e) {} } });
-  }
+  // ===== 云同步 ===== 旧的 Supabase 手写同步已由 CloudSync 模块取代（未登录时完全保持本机存储） =====
+  function syncBoot() { try { if (window.CloudSync) window.CloudSync.boot(); } catch (e) {} }
 
   // 构建版本号：显示在页脚，方便确认是否刷新到最新版
-  var BUILD_TAG = 'v54'
+  var BUILD_TAG = '2026-12-27 v100 修复iPad选择打印机后打印预览变成应用界面(打印视图常驻)'
   window.__BUILD_TAG = BUILD_TAG;
+
+  /* ===== 供独立模块（试卷分析 / 小狐狸）复用的错题本与接口能力 =====
+     app.js 本身是 IIFE，wrongBook 是顶层 let，不挂在 window 上；
+     模块必须通过这些函数写入，不能直接读写 window.wrongBook。 */
+  window.addWrongItems = addWrongItems;
+  window.getWrongBook = getWrongBook;
+  window.renderWrongBook = renderWrongBook;
+  window.updateWrongBadge = updateWrongBadge;
+  window.aiCfg = aiCfg;
+  window.aiEndpoint = aiEndpoint;
+  window.openAiSettings = openAiSettings;
 
   // ===== AI 输出整理：只去掉客套/思考残留与 LaTeX 碎片，不动数学步骤 =====
   // ===== AI 批改：结论块只保留一份，重复批改不会叠加 =====
@@ -4799,12 +5277,12 @@ function reciteBodyHTML(cfg) {
   const pattern = new RegExp(Object.keys(icons).join('|'), 'gu');
   function decorate(root) {
     if (root.nodeType !== 1 && root.nodeType !== 3) return;
-    if (root.nodeType === 1 && root.matches('script,style,.art-icon')) return;
+    if (root.nodeType === 1 && root.matches('script,style,.art-icon,#wb-print')) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const nodes = root.nodeType === 3 ? [root] : [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     nodes.forEach(node => {
-      if (!node.parentElement || node.parentElement.closest('script,style,.art-icon,ol.problems,.calc-item,.vcol,.answer-list,.reveal,.wb-q,.wb-a,.log-body,.scratch-tools,.st-mini,.st-mode')) return;
+      if (!node.parentElement || node.parentElement.closest('script,style,.art-icon,#wb-print,ol.problems,.calc-item,.vcol,.answer-list,.reveal,.wb-q,.wb-a,.wb-fig,.tf-fig,.tu-ctx-fig,.geofig,.log-body,.scratch-tools,.st-mini,.st-mode')) return;
       const value = node.nodeValue;
       pattern.lastIndex = 0;
       if (!pattern.test(value)) return;

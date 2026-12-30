@@ -16,8 +16,8 @@
 /* ------ 悬浮答疑按钮 ------ */
 #tutor-fab {
   position: fixed; right: 24px; bottom: 26px; z-index: 880;
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 18px 8px 8px; border: 0; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  width: 58px; height: 58px; padding: 0; border: 0; border-radius: 50%;
   background: var(--accent, var(--tu-green)); color: #fff;
   font-weight: 800; font-size: 13px; cursor: pointer;
   box-shadow: 0 4px 0 var(--accent-dark, var(--tu-green-dark)), 0 8px 18px rgba(0,0,0,.14);
@@ -26,7 +26,7 @@
 }
 #tutor-fab:hover { transform: translateY(-3px); box-shadow: 0 7px 0 var(--accent-dark, var(--tu-green-dark)), 0 12px 24px rgba(0,0,0,.18); }
 #tutor-fab:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--accent-dark, var(--tu-green-dark)); }
-#tutor-fab img { width: 36px; height: 36px; border-radius: 50%; background: #fff; object-fit: contain; }
+#tutor-fab img { width: 44px; height: 44px; border-radius: 50%; background: #fff; object-fit: contain; }
 #tutor-fab .tu-pulse {
   position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--tu-green); border: 2px solid #fff; animation: uxPulse 1.6s ease-in-out infinite;
@@ -69,6 +69,8 @@
 }
 .tu-ctx .tu-ctx-label { font-weight: 800; color: var(--tu-blue-dark); margin-bottom: 4px; font-size: 12px; }
 .tu-ctx .tu-ctx-q { font-weight: 800; }
+.tu-ctx-fig { margin: 8px 0; padding: 6px; border: 2px dashed #ecd9b4; border-radius: 12px; background: #fffdf7; display: flex; justify-content: center; }
+.tu-ctx-fig svg { display: block; max-width: 100%; height: auto; }
 .tu-ctx .tu-ctx-meta { margin-top: 5px; font-size: 12px; color: var(--tu-muted); }
 
 .tu-msgs { flex: 1; overflow-y: auto; padding: 12px 14px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -85,24 +87,49 @@
 .tu-caret { display: inline-block; width: 8px; height: 15px; background: var(--tu-green); border-radius: 2px; vertical-align: -2px; margin-left: 2px; animation: tuBlink .7s steps(1) infinite; }
 @keyframes tuBlink { 50% { opacity: 0; } }
 
-.tu-voicebar { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; padding: 0 14px 8px; }
-.tu-voicebar button {
-  border: 2px solid var(--tu-line); background: #fff; color: var(--tu-muted); border-radius: 999px;
-  padding: 6px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
-  box-shadow: 0 3px 0 var(--tu-line); transition: .15s ease;
+/* ------ 结构化分步解答（拍题 / 错题讲解）：像豆包那样分节、分步、算式单独成行 ------ */
+.tu-msg.ai.solved .tu-body { white-space: normal; display: block; width: 100%; }
+.tu-msg.ai.solved { line-height: 1.6; }
+.tu-sol-sec { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 11px 0 5px; padding-top: 8px; border-top: 2px dashed #ffe49b; }
+.tu-sol-sec:first-child { margin-top: 2px; padding-top: 0; border-top: 0; }
+.tu-sol-tag {
+  flex: none; background: #fff1c2; color: #8a6414; border: 2px solid #ffe49b;
+  border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 800;
+  box-shadow: 0 2px 0 #ffe49b;
 }
-.tu-voicebar button:hover { border-color: var(--tu-blue); color: var(--tu-blue-dark); transform: translateY(-1px); }
-.tu-voicebar button:active { transform: translateY(2px); box-shadow: none; }
-.tu-voicebar button.on { background: var(--tu-green-soft); border-color: var(--tu-green); color: var(--tu-green-dark); }
+.tu-sol-sec-txt { font-size: 13px; color: var(--tu-ink); }
+.tu-sol-p { margin: 4px 0; font-size: 14px; }
+.tu-sol-why {
+  margin: 4px 0; padding: 2px 0 2px 9px; border-left: 3px solid var(--tu-blue);
+  color: var(--tu-muted); font-size: 12.5px;
+}
+.tu-sol-eq {
+  margin: 5px 0; padding: 6px 10px; background: #fffdf4;
+  border: 2px solid #ffe9b0; border-radius: 10px;
+  font-family: "Times New Roman", "STIX Two Math", Georgia, serif;
+  font-style: italic; font-size: 15px; letter-spacing: .2px;
+  color: #4a4030; overflow-x: auto; white-space: nowrap;
+}
+.tu-sol-steps { margin: 4px 0; }
+.tu-sol-step { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+.tu-sol-step .tu-sol-eq, .tu-sol-step .tu-sol-p { flex: 1; min-width: 0; margin: 0; }
+.tu-sol-num {
+  flex: none; width: 24px; height: 24px; margin-top: 2px; border-radius: 50%;
+  background: var(--tu-blue-soft); border: 2px solid var(--tu-blue); color: var(--tu-blue-dark);
+  font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+}
+.tu-sol-sub {
+  margin: 9px 0 3px; color: var(--tu-blue-dark); font-weight: 800; font-size: 14px;
+}
+.tu-sol-answer {
+  margin: 8px 0 3px; padding: 8px 12px; border-radius: 10px;
+  background: var(--tu-green-soft); border: 2px solid var(--tu-green);
+  color: var(--tu-green-dark); font-weight: 800; font-size: 14px;
+}
 
-.tu-chips { display: flex; gap: 6px; overflow-x: auto; padding: 0 14px 8px; }
-.tu-chips button {
-  flex: none; border: 2px solid #ffe49b; background: #fff8e1; color: #8a6414;
-  border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
-  box-shadow: 0 3px 0 #ffe49b; transition: .15s ease;
-}
-.tu-chips button:hover { transform: translateY(-2px); background: #fff1c2; }
-.tu-chips button:active { transform: translateY(2px); box-shadow: none; }
+/* 抽屉只保留「消息流 + 提问/拍题输入栏」：暂停/重听/试听/停止/接口设置按钮组
+   与快捷提问 chips 已整体移除，减小孩子端的操作负荷。 */
+.tu-msgs { padding-bottom: 10px; }
 .tu-inputbar { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 2px solid var(--tu-line); background: #fff; }
 .tu-inputbar input {
   flex: 1; min-width: 0; border: 2px solid var(--tu-line); border-radius: 12px; padding: 10px 12px;
@@ -122,6 +149,67 @@
 }
 .tu-inputbar .tu-mic:hover { box-shadow: 0 6px 0 #b9dff5; }
 .tu-inputbar .tu-mic.on { background: var(--tu-red-soft); border-color: var(--tu-red); color: var(--tu-red); box-shadow: 0 4px 0 #f6c4c4; animation: uxPulse 1.2s ease-in-out infinite; }
+/* 拍题：照片条 + 输入栏「拍题」按钮 + 提问气泡里的题目缩略图 */
+.tu-photo-bar {
+  display: none; gap: 10px; align-items: center; flex-wrap: wrap;
+  margin: 10px 14px 0; padding: 8px 10px; border-radius: 14px;
+  background: #fff8e1; border: 2px solid #ffe49b; color: #8a6414;
+  font-size: 12px; font-weight: 800; line-height: 1.5;
+}
+.tu-photo-bar img { width: 54px; height: 54px; object-fit: cover; border-radius: 10px; border: 2px solid #fff; box-shadow: 0 2px 0 #e8c96a; }
+.tu-photo-bar span { flex: 1; min-width: 130px; }
+.tu-photo-bar button {
+  flex: none; border: 2px solid #e8c96a; background: #fff; color: #8a6414;
+  border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
+}
+.tu-photo-bar button:active { transform: translateY(2px); }
+.tu-photo-acts { display: flex; flex: none; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.tu-photo-bar button.primary { background: #f0932b; border-color: #c9761c; color: #fff; }
+.tu-photo-bar button:disabled { opacity: .55; cursor: default; }
+.tu-inputbar .tu-cam {
+  flex: none; padding: 0 12px; font-size: 13px; white-space: nowrap;
+  background: var(--tu-blue-soft); color: var(--tu-blue-dark);
+  border: 2px solid var(--tu-blue); box-shadow: 0 4px 0 #b9dff5;
+}
+.tu-inputbar .tu-cam:hover { box-shadow: 0 6px 0 #b9dff5; }
+.tu-inputbar .tu-cam.on { background: var(--tu-green-soft); border-color: var(--tu-green); color: var(--tu-green-dark); box-shadow: 0 4px 0 var(--tu-green); }
+.tu-me-photo { display: block; max-width: 190px; max-height: 150px; object-fit: cover; margin-top: 8px; border-radius: 10px; border: 2px solid rgba(255,255,255,.75); cursor: zoom-in; }
+.tu-photo-bar img { cursor: zoom-in; }
+/* 框选题目 + 大图查看 */
+.tu-crop-layer, .tu-zoom-layer { position: fixed; inset: 0; display: none; }
+.tu-crop-layer.show, .tu-zoom-layer.show { display: flex; }
+.tu-crop-layer { z-index: 1100; align-items: center; justify-content: center; padding: 18px; background: rgba(60,45,25,.55); }
+.tu-crop-panel {
+  width: min(920px, 96vw); max-height: 94vh; display: flex; flex-direction: column;
+  background: #fffdf5; border: 3px solid #e8c96a; border-radius: 22px;
+  box-shadow: 0 10px 0 #d8b45a, 0 20px 40px rgba(0,0,0,.25); overflow: hidden;
+}
+.tu-crop-head { display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 2px dashed #ecd9a6; }
+.tu-crop-head > div { flex: 1; }
+.tu-crop-head b { font-size: 16px; color: #7a5a20; }
+.tu-crop-head span { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #9a8050; }
+.tu-crop-stage-wrap { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 14px; background: #fbf6e8; }
+.tu-crop-stage { position: relative; display: inline-block; flex: none; overflow: hidden; touch-action: none; user-select: none; line-height: 0; }
+.tu-crop-stage img { display: block; max-width: 100%; max-height: 60vh; border-radius: 8px; box-shadow: 0 3px 0 #e2cf9c; }
+.tu-crop-box {
+  position: absolute; display: none; border: 3px solid #f0932b; border-radius: 8px;
+  background: rgba(255,214,120,.18); box-shadow: 0 0 0 9999px rgba(40,30,10,.3); pointer-events: none;
+}
+.tu-crop-actions { display: flex; gap: 9px; flex-wrap: wrap; padding: 12px 16px 16px; border-top: 2px dashed #ecd9a6; }
+.tu-crop-actions button, .tu-crop-head button, .tu-zoom-close {
+  border: 2px solid #e6cf98; background: #fff; color: #8a6a24; border-radius: 999px;
+  padding: 8px 16px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #e6cf98;
+}
+.tu-crop-actions button:active, .tu-crop-head button:active, .tu-zoom-close:active { transform: translateY(2px); box-shadow: none; }
+.tu-crop-actions button.primary { background: #f0932b; color: #fff; border-color: #c9761c; box-shadow: 0 4px 0 #c9761c; }
+.tu-crop-actions button.primary:hover { transform: translateY(-1px); }
+.tu-zoom-layer { z-index: 1200; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; overflow: auto; background: rgba(35,28,18,.88); }
+.tu-zoom-layer img {
+  max-width: 92vw; max-height: 78vh; object-fit: contain; border-radius: 14px; border: 3px solid #fff;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); cursor: zoom-in; transition: transform .25s ease;
+}
+.tu-zoom-layer img.big { transform: scale(1.7); cursor: zoom-out; }
+.tu-zoom-close { position: absolute; top: 18px; right: 20px; color: #7a5a20; }
 
 /* ------ 45 分钟逐题闯关 ------ */
 #tutor-focus {
@@ -185,6 +273,17 @@
 .tf-kicker { font-size: 12px; font-weight: 800; color: var(--tu-blue-dark); letter-spacing: .4px; margin-bottom: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .tf-kicker span { background: var(--tu-blue-soft); border-radius: 999px; padding: 4px 11px; }
 .tf-q { font-size: 22px; font-weight: 800; line-height: 1.55; white-space: pre-wrap; margin: 6px 0 20px; }
+.tf-fig {
+  margin: -6px 0 20px; padding: 10px 12px; border: 2px dashed #ecd9b4; border-radius: 14px;
+  background: #fffdf7; display: flex; justify-content: center; align-items: center;
+}
+.tf-fig svg { display: block; max-width: 100%; height: auto; }
+.tf-passage {
+  margin: 4px 0 18px; padding: 10px 14px; border: 2px dashed #ecd9b4; border-radius: 14px;
+  background: #fff6df; max-height: 230px; overflow: auto;
+}
+.tf-passage summary { cursor: pointer; font-size: 13px; font-weight: 800; color: #8a7659; }
+.tf-passage-txt p { margin: 8px 0; font-size: 14.5px; line-height: 1.75; color: #5c4a34; }
 .tf-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .tf-opt {
   text-align: left; border: 2px solid var(--tu-line); border-bottom: 5px solid var(--tu-line);
@@ -209,6 +308,26 @@
 }
 .tf-input:focus { border-color: var(--tu-blue); box-shadow: none; outline: none; }
 .tf-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+
+/* ------ 闯关草稿纸（所有数学类题库）：沿用主站手写引擎的 .scratch / .scratch-box ------ */
+.tf-scratch-head {
+  margin: 20px 0 8px; font-size: 13px; font-weight: 800; color: #8a6414;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.tf-scratch-head span { font-weight: 500; font-size: 12px; color: var(--tu-muted); }
+.tf-card .scratch-box { position: relative; width: 100%; margin-top: 0; }
+.tf-card .scratch.tf-scratch {
+  display: block; width: 100%; height: 200px; box-sizing: border-box;
+  border: 2px dashed #ecd9b0; border-radius: 12px;
+  background-color: #fffdf6;
+  background-image: linear-gradient(#f3ead6 1px, transparent 1px);
+  background-size: 100% 28px;
+  touch-action: none; cursor: crosshair;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+@media (min-width: 768px) { .tf-card .scratch.tf-scratch { height: 240px; } }
+.tf-card .scratch-tools { top: 8px; right: 10px; }
+.tf-card .scratch-wipe { left: 10px; bottom: 10px; }
 .tf-btn.ink {
   border: 0; background: var(--tu-blue); color: #fff; box-shadow: 0 4px 0 var(--tu-blue-dark);
   font-size: 15px; padding: 12px 22px;
@@ -282,18 +401,132 @@
 }
 .wb-tutor-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #e0ad00; }
 
+/* ------ 识图答疑全屏：左看题图 / 右听讲解，也可手动切换 ------ */
+.tu-photo-stage { display: flex; align-items: center; justify-content: center; flex: none; }
+#tutor-drawer.full, body.ux-on #tutor-drawer.full { background: #fffdf5; backdrop-filter: none; }
+#tutor-drawer.full .tu-panel, body.ux-on #tutor-drawer.full .tu-panel {
+  inset: 0; width: 100%; border: 0; border-radius: 0; box-shadow: none;
+  animation: tuFullIn .26s ease both;
+}
+@keyframes tuFullIn { from { opacity: .55; transform: scale(.985); } to { opacity: 1; transform: none; } }
+#tutor-drawer.full .tu-head { padding: 12px 20px; }
+#tutor-drawer.full .tu-ctx { margin: 12px 22px 0; }
+#tutor-drawer.full .tu-msgs { padding: 18px 22px; }
+#tutor-drawer.full .tu-msg { max-width: min(780px, 94%); font-size: 15px; }
+#tutor-drawer.full .tu-inputbar { padding: 12px 22px 16px; }
+#tu-full.on { flex: none; }
+/* 拖动分隔条：默认只在全屏识图分栏时出现 */
+.tu-split { display: none; }
+.tu-split-tip { display: none; }
+body.tu-splitting { cursor: col-resize !important; user-select: none; -webkit-user-select: none; }
+body.tu-splitting * { cursor: col-resize !important; }
+
+@media (min-width: 900px) {
+  #tutor-drawer.full.photo-mode .tu-panel {
+    display: grid;
+    grid-template-columns: minmax(240px, var(--tu-photo-w, 56%)) 12px minmax(320px, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "head head head" "photo split chat" "photo split input";
+  }
+  #tutor-drawer.full.photo-mode .tu-head { grid-area: head; }
+  #tutor-drawer.full.photo-mode .tu-photo-bar { grid-area: photo; }
+  #tutor-drawer.full.photo-mode .tu-split { grid-area: split; }
+  #tutor-drawer.full.photo-mode .tu-msgs { grid-area: chat; min-height: 0; }
+  #tutor-drawer.full.photo-mode .tu-inputbar { grid-area: input; }
+  #tutor-drawer.full.photo-mode .tu-ctx { display: none !important; }
+  #tutor-drawer.full.photo-mode .tu-split {
+    display: flex; align-items: center; justify-content: center;
+    background: #f3e6c9; border-left: 2px dashed #ecd9b4; border-right: 2px dashed #ecd9b4;
+    cursor: col-resize; touch-action: none; user-select: none; -webkit-user-select: none;
+    transition: background .15s ease;
+  }
+  #tutor-drawer.full.photo-mode .tu-split:hover, body.tu-splitting .tu-split { background: #fff0cd; }
+  #tutor-drawer.full.photo-mode .tu-split::after {
+    content: ""; width: 6px; height: 58px; border-radius: 999px; background: #e6bb54;
+    box-shadow: 0 2px 0 #d1a13a;
+    background-image: repeating-linear-gradient(180deg, rgba(255,255,255,.7) 0 2px, transparent 2px 7px);
+  }
+  #tutor-drawer.full.photo-mode .tu-photo-bar {
+    display: flex !important; flex-direction: column; align-items: stretch; gap: 12px;
+    margin: 0; padding: 18px; border: 0;
+    border-radius: 0; background: #fff6df; overflow: hidden;
+  }
+  #tutor-drawer.full.photo-mode .tu-split-tip {
+    display: block; flex: none; text-align: center; font-style: normal;
+    font-size: 12px; font-weight: 700; color: #9b8567;
+  }
+  #tutor-drawer.full.photo-mode .tu-photo-stage {
+    flex: 1 1 auto; min-height: 0; width: 100%;
+  }
+  #tutor-drawer.full.photo-mode .tu-photo-bar img {
+    width: auto; height: auto; max-width: 100%; max-height: 100%;
+    object-fit: contain; border: 2px solid #e6cfa4; border-radius: 14px;
+    background: #fff; box-shadow: 0 3px 0 rgba(214,178,110,.26); cursor: zoom-in;
+  }
+  #tutor-drawer.full.photo-mode .tu-photo-bar span {
+    flex: none; min-width: 0; font-size: 13px; text-align: center; color: #8a6414;
+  }
+  #tutor-drawer.full.photo-mode .tu-photo-bar button { align-self: center; }
+  #tutor-drawer.full.photo-mode .tu-msgs { padding: 20px 26px; }
+}
+/* 窄屏 / 竖屏 iPad：仍是上下紧凑布局，题图保持顶部缩略条 */
+@media (max-width: 899px) {
+  #tutor-drawer.full.photo-mode .tu-photo-bar img { width: 64px; height: 64px; }
+  #tutor-drawer.full .tu-msgs { padding: 12px 14px 16px; }
+  #tutor-drawer.full .tu-inputbar { padding: 10px 14px 14px; }
+  #tutor-drawer.full .tu-head { padding: 10px 12px; gap: 7px; }
+  #tutor-drawer.full .tu-head-btn { padding: 6px 9px; font-size: 11px; }
+}
+
 @media (max-width: 640px) {
-  #tutor-fab { bottom: 18px; right: 12px; font-size: 12px; padding: 7px 13px 7px 7px; }
+  #tutor-fab { bottom: 18px; right: 12px; width: 52px; height: 52px; }
+  #tutor-fab img { width: 40px; height: 40px; }
   .tf-card, .tf-summary { padding: 16px; }
   .tf-q { font-size: 18px; }
   .tf-title { font-size: 17px; }
 }
 
-/* 美工：小狐狸按钮移到太阳花左侧，避免被压住 */
-#tutor-fab { right: 96px; }
-@media (max-width: 640px) {
-  #tutor-fab { right: 88px; }
+/* ===== 拍题整理成清晰题目 → 加入错题本 ===== */
+.tu-org-layer { position: fixed; inset: 0; z-index: 1300; display: none; align-items: center; justify-content: center; padding: 18px; background: rgba(60,45,25,.6); }
+.tu-org-layer.show { display: flex; }
+.tu-org-panel {
+  width: min(760px, 96vw); max-height: 94vh; display: flex; flex-direction: column;
+  background: #fffdf5; border: 3px solid #e8c96a; border-radius: 22px;
+  box-shadow: 0 10px 0 #d8b45a, 0 20px 40px rgba(0,0,0,.25); overflow: hidden;
 }
-.tu-chips { flex-wrap: wrap; overflow-x: visible; }
-.tu-chips button, .tu-voicebar button, .tu-head-btn { min-height: 44px; min-width: 44px; }
-.tu-msg .tu-badge { font-size: 12px; }
+.tu-org-head { display: flex; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 2px dashed #ecd9a6; }
+.tu-org-head > div { flex: 1; }
+.tu-org-head b { font-size: 16px; color: #7a5a20; }
+.tu-org-head span { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #9a8050; }
+.tu-org-head button {
+  border: 2px solid #e6cf98; background: #fff; color: #8a6a24; border-radius: 999px;
+  padding: 6px 14px; font-size: 14px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #e6cf98;
+}
+.tu-org-body { flex: 1; min-height: 0; overflow: auto; display: flex; gap: 16px; padding: 16px 18px; }
+.tu-org-pic { flex: 0 0 180px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.tu-org-pic img { width: 100%; max-height: 260px; object-fit: contain; border: 2px solid #e6cfa4; border-radius: 14px; background: #fff; }
+.tu-org-pic span { font-size: 11.5px; font-weight: 800; color: #9b8567; }
+.tu-org-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.tu-org-fields label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 800; color: #8a6a24; }
+.tu-org-fields textarea, .tu-org-fields input, .tu-org-fields select {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; border: 2px solid #ecd9a6; border-radius: 12px;
+  background: #fff; color: #5f4b3a; font-family: inherit; font-size: 13.5px; font-weight: 700; line-height: 1.6; resize: vertical;
+}
+.tu-org-fields textarea:focus, .tu-org-fields input:focus, .tu-org-fields select:focus { outline: none; border-color: #f0932b; }
+.tu-org-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.tu-org-status { margin: 0 18px; padding: 9px 13px; border-radius: 12px; background: #f3f8ee; border: 2px dashed #cfe3b8; color: #567244; font-size: 12.5px; font-weight: 800; line-height: 1.6; }
+.tu-org-status.bad { background: #fff2f0; border-color: #f3c2b8; color: #a4513f; }
+.tu-org-actions { display: flex; gap: 9px; flex-wrap: wrap; padding: 12px 18px 18px; }
+.tu-org-actions button {
+  border: 2px solid #e6cf98; background: #fff; color: #8a6a24; border-radius: 999px;
+  padding: 8px 16px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: 0 3px 0 #e6cf98;
+}
+.tu-org-actions button:active { transform: translateY(2px); box-shadow: none; }
+.tu-org-actions button.primary { background: #f0932b; color: #fff; border-color: #c9761c; box-shadow: 0 4px 0 #c9761c; }
+.tu-org-actions button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 640px) {
+  .tu-org-body { flex-direction: column; }
+  .tu-org-pic { flex: none; flex-direction: row; }
+  .tu-org-pic img { width: 90px; max-height: 90px; }
+  .tu-org-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

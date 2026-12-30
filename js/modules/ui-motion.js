@@ -32,13 +32,13 @@
       s.style.left = x + 'px'; s.style.top = y + 'px';
       s.style.setProperty('--dx', Math.cos(a) * d + 'px');
       s.style.setProperty('--dy', Math.sin(a) * d + 'px');
-      s.style.background = i % 2 ? '#fff' : 'var(--accent2)';
+      s.style.background = i % 2 ? '#fff6cd' : '#ffd45e';
       document.body.appendChild(s);
       setTimeout(function (el) { return function () { el.remove(); }; }(s), 700);
     }
   }
   document.addEventListener('click', function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('.ux-btn, .ux-node, .ux-book-chip, .ux-more-chip, .ux-rate, .ux-tab, .ux-level, .ux-start-bubble') : null;
+    var t = e.target && e.target.closest ? e.target.closest('.ux-btn, .ux-node, .ux-book-chip, .ux-more-chip, .ux-rate, .ux-tab, .ux-level, .ux-start-bubble, .hd-chip, .hd-crayon, .hd-petal-label, .hd-dot-step, .hd-book-card, .hd-bubble') : null;
     if (!t) return;
     if (t.classList.contains('ux-btn')) {
       var r = document.createElement('span');
